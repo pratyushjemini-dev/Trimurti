@@ -5,6 +5,7 @@ No multi-user accounts, subscriptions, or SaaS billing.
 """
 
 import uuid
+import secrets
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
@@ -48,7 +49,7 @@ async def verify_auth(request: Request):
     elif key_header:
         provided_token = key_header.strip()
 
-    if provided_token == api_key:
+    if provided_token and secrets.compare_digest(provided_token, api_key):
         return AuthVerifyResponse(
             authenticated=True,
             user="owner",

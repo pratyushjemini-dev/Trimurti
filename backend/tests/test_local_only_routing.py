@@ -29,6 +29,14 @@ from app.providers.manager import provider_manager
 from app.core.narad import narad_core
 
 
+@pytest.fixture(autouse=True)
+def mock_ollama_configured_for_routing_unit_tests():
+    """Unit tests for local routing assume Ollama local provider is configured."""
+    ollama_prov = provider_manager.get_provider("ollama")
+    with patch.object(ollama_prov, "is_configured", return_value=True):
+        yield
+
+
 # ==============================================================================
 # TEST A: "Answer using local-only inference." → LOCAL_ONLY + ollama + local
 # ==============================================================================

@@ -217,7 +217,7 @@ class AgentBrain:
         cats: Set[str] = set()
 
         # Local-Only explicit intent
-        if any(w in p_lower for w in ("local only", "local-only", "offline", "without internet", "on-device", "use ollama")):
+        if any(w in p_lower for w in ("local only", "local-only", "offline", "without internet", "on-device", "use ollama", "use huggingface", "hugging face", "local model")):
             cats.add(IntentCategory.LOCAL_ONLY)
 
         # Memory intent
@@ -693,15 +693,26 @@ class AgentBrain:
         Dynamically generate the offline and runtime capability matrix.
         Do NOT hard-code fake availability.
         """
-        # Test Ollama availability dynamically
+        # Test local LLM availability dynamically (Ollama and Hugging Face)
         ollama_avail = False
+        hf_avail = False
         try:
             from app.providers.manager import provider_manager
-            prov = provider_manager.get_provider("ollama")
-            if prov and prov.is_configured() and prov.get_available_models():
+            ollama_prov = provider_manager.get_provider("ollama")
+            if ollama_prov and ollama_prov.is_configured() and ollama_prov.get_available_models():
                 ollama_avail = True
         except Exception:
             ollama_avail = False
+
+        try:
+            from app.providers.manager import provider_manager
+            hf_prov = provider_manager.get_provider("huggingface")
+            if hf_prov and hf_prov.is_configured() and hf_prov.get_available_models():
+                hf_avail = True
+        except Exception:
+            hf_avail = False
+
+        local_chat_avail = ollama_avail or hf_avail
 
         # Test local vision capability
         vision_avail = True  # macOS screencapture is always local and verified
@@ -710,7 +721,7 @@ class AgentBrain:
         voice_avail = bool(getattr(settings, "TTS_LOCAL", True))
 
         offline_capabilities = {
-            "chat": ollama_avail,
+            "chat": local_chat_avail,
             "memory": True,  # Smṛti 3.0 is 100% local SQLite
             "planning": True,  # TaskPlanner minimal decomposition is local
             "filesystem": True,  # Local workspace tools
@@ -724,6 +735,8 @@ class AgentBrain:
         local_first_capabilities = {
             "prefer_local": True,
             "ollama_available": ollama_avail,
+            "huggingface_available": hf_avail,
+            "local_chat_available": local_chat_avail,
             "cloud_providers_configured": len(provider_manager.get_configured_providers()) > 0,
         }
 

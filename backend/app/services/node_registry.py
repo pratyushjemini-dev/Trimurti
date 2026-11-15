@@ -156,27 +156,32 @@ class LocalNodeRegistry:
 
     def get_active_node(self) -> Optional[Dict[str, Any]]:
         """
-        Returns the primary active local node if seen within heartbeat_timeout.
+        Returns the primary active local node (most recently seen) within heartbeat_timeout.
         Ignores revoked nodes and nodes marked OFFLINE.
         """
         now_ts = datetime.now(timezone.utc).timestamp()
         timeout = self.heartbeat_timeout
 
-        # Check memory first
+        # Check memory first, preferring the most recently active node
+        active_nodes = []
         for nid, node in self._cached_nodes.items():
             if node.get("revoked"):
                 continue
             epoch = node.get("last_seen_epoch", 0)
             if now_ts - epoch < timeout and node.get("status") == "ONLINE":
-                return node
+                active_nodes.append((epoch, node))
 
-        # Fallback to database check
+        if active_nodes:
+            active_nodes.sort(key=lambda x: x[0], reverse=True)
+            return active_nodes[0][1]
+
+        # Fallback to database check, ordered by last_seen descending
         try:
             with SessionLocal() as db:
                 recs = db.query(LocalNodeRecord).filter(
                     LocalNodeRecord.status == "ONLINE",
                     LocalNodeRecord.revoked == False
-                ).all()
+                ).order_by(LocalNodeRecord.last_seen.desc()).all()
                 for r in recs:
                     d = r.to_dict()
                     dt = r.last_seen
@@ -255,7 +260,7 @@ class LocalNodeRegistry:
         clean_token = token.strip()
         # 1. Global node token check
         global_node_token = getattr(settings, "NARAD_NODE_TOKEN", "")
-        if global_node_token and clean_token == global_node_token:
+        if global_node_token and secrets.compare_digest(clean_token, global_node_token):
             return True
 
         # 2. Hash lookup in memory
@@ -305,14 +310,14 @@ class LocalNodeRegistry:
             return False
 
         clean_token = token.strip()
-        if api_key and clean_token == api_key:
+        if api_key and secrets.compare_digest(clean_token, api_key):
             return True
 
-        if global_node_token and clean_token == global_node_token:
+        if global_node_token and secrets.compare_digest(clean_token, global_node_token):
             return True
 
         t_hash = hash_token(clean_token)
-        if node_token_hash and node_token_hash == t_hash:
+        if node_token_hash and secrets.compare_digest(node_token_hash, t_hash):
             return True
 
         return False

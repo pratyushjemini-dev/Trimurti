@@ -9,18 +9,38 @@ Features:
 """
 
 import logging
+from pathlib import Path
 from typing import Tuple, Dict, Any
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, text, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.core.config import settings
 
 logger = logging.getLogger("narad.db")
 
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+
+
+def resolve_database_url(url: str) -> str:
+    """
+    Resolve SQLite URLs to canonical locations to avoid database split/divergence
+    when running commands from repository root vs backend/ directory.
+    If pointing to relative './narad.db' or 'narad.db', resolve to backend/narad.db.
+    Non-sqlite URLs (e.g. postgresql://) and custom absolute paths are preserved.
+    """
+    if not url:
+        return url
+    if url in ("sqlite:///./narad.db", "sqlite:///narad.db"):
+        canonical_db = (BACKEND_DIR / "narad.db").resolve()
+        return f"sqlite:///{canonical_db}"
+    return url
+
+
 # 1. Determine Dialect and Connection Engine Parameters
-is_sqlite = "sqlite" in settings.DATABASE_URL.lower()
+effective_db_url = resolve_database_url(settings.DATABASE_URL)
+is_sqlite = "sqlite" in effective_db_url.lower()
 
 engine_kwargs: Dict[str, Any] = {
-    "echo": settings.DEBUG,
+    "echo": getattr(settings, "SQLALCHEMY_ECHO", False),
 }
 
 if is_sqlite:
@@ -33,7 +53,20 @@ else:
     engine_kwargs["pool_pre_ping"] = True
     engine_kwargs["pool_recycle"] = 3600
 
-engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
+engine = create_engine(effective_db_url, **engine_kwargs)
+
+if is_sqlite:
+    @event.listens_for(engine, "connect")
+    def set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+        except Exception as e:
+            logger.debug(f"[DB] Could not set SQLite PRAGMAs: {e}")
+        finally:
+            cursor.close()
 
 SessionLocal = sessionmaker(
     autocommit=False,

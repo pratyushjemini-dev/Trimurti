@@ -12,6 +12,7 @@ import time
 import re
 import uuid
 import logging
+import secrets
 from typing import Dict, Tuple, Optional, Set
 from collections import defaultdict
 from fastapi import Request, HTTPException, status
@@ -127,9 +128,9 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
             is_authenticated = False
             if provided_token:
-                if api_key and provided_token == api_key:
+                if api_key and secrets.compare_digest(provided_token, api_key):
                     is_authenticated = True
-                elif node_token and provided_token == node_token:
+                elif node_token and secrets.compare_digest(provided_token, node_token):
                     is_authenticated = True
                 else:
                     try:

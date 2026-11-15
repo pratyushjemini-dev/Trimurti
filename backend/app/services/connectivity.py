@@ -15,7 +15,7 @@ logger = logging.getLogger("narad.connectivity")
 
 
 class ConnectivityService:
-    def __init__(self, probe_host: str = "1.1.1.1", probe_port: int = 53, timeout: float = 0.6):
+    def __init__(self, probe_host: str = "1.1.1.1", probe_port: int = 53, timeout: float = 1.5):
         self.probe_host = probe_host
         self.probe_port = probe_port
         self.timeout = timeout

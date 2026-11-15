@@ -154,28 +154,34 @@ class MacComputerAdapter(ComputerAdapter):
                 "success": False,
                 "error": msg,
             }
-        try:
-            proc = subprocess.run(
-                ["/usr/bin/osascript", "-e", script],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                shell=False,
-            )
-            if proc.returncode == 0:
-                return {
-                    "success": True,
-                    "output": proc.stdout.strip(),
-                }
-            else:
-                return {
-                    "success": False,
-                    "error": proc.stderr.strip() or f"osascript returned code {proc.returncode}",
-                }
-        except subprocess.TimeoutExpired:
-            return {"success": False, "error": f"AppleScript timed out after {timeout}s"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        for attempt in range(2):
+            try:
+                proc = subprocess.run(
+                    ["/usr/bin/osascript", "-e", script],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    shell=False,
+                )
+                if proc.returncode == 0:
+                    return {
+                        "success": True,
+                        "output": proc.stdout.strip(),
+                    }
+                else:
+                    err = proc.stderr.strip() or f"osascript returned code {proc.returncode}"
+                    # macOS Error -609: Connection is invalid (app initializing AppleEvent IPC port)
+                    if "-609" in err and attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    return {
+                        "success": False,
+                        "error": err,
+                    }
+            except subprocess.TimeoutExpired:
+                return {"success": False, "error": f"AppleScript timed out after {timeout}s"}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
 
     def open_application(self, app_name: str, path: Optional[str] = None) -> Dict[str, Any]:
         """Open or launch an application safely via /usr/bin/open, optionally with a file/folder path."""

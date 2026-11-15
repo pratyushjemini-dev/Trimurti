@@ -5,6 +5,7 @@ receive safe commands via relay queue, and return auditable execution results.
 """
 
 import uuid
+import secrets
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Request, status
@@ -418,7 +419,7 @@ def revoke_node(node_id: str, request: Request):
     api_key = getattr(settings, "NARAD_API_KEY", "")
 
     # Revocation requires master API key if NARAD_API_KEY is configured
-    if api_key and caller_token != api_key:
+    if api_key and not (caller_token and secrets.compare_digest(caller_token, api_key)):
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={
@@ -475,7 +476,7 @@ def rotate_node_token(node_id: str, request: Request):
     caller_token = _extract_caller_token(request)
     api_key = getattr(settings, "NARAD_API_KEY", "")
 
-    if api_key and caller_token != api_key:
+    if api_key and not (caller_token and secrets.compare_digest(caller_token, api_key)):
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={
