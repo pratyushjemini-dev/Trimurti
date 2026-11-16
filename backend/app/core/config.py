@@ -65,7 +65,11 @@ class Settings(BaseSettings):
     # CORS_ORIGINS="https://a,https://b" (as set in render.yaml) raised SettingsError
     # at import time and crashed the process. With the str arm, JSON decode failures
     # are tolerated and assemble_cors_origins() below always normalizes to List[str].
-    CORS_ORIGINS: Union[List[str], str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"]
+    CORS_ORIGINS: Union[List[str], str] = [
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:5174", "http://127.0.0.1:5174",
+        "http://localhost:4173", "http://127.0.0.1:4173"
+    ]
 
     # Security & Protection for Cloud / Production
     NARAD_API_KEY: str = ""  # If set, enforces single-user Bearer/X-Narad-Key auth

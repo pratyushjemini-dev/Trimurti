@@ -131,8 +131,16 @@ class MicroTaskService:
                 }
 
         # 5. Arithmetic / Calculator Queries
-        # e.g., "calculate 847 * 392", "what is 25 + 75", "153 * 4"
-        calc_match = re.match(r"^(?:calculate|compute|what is)?\s*([0-9\.\s\+\-\*\/\(\)\%\^]+)$", msg_lower)
+        # e.g., "calculate 847 * 392", "what is 25 + 75", "153 * 4", "calculate 4829 multiplied by 37"
+        norm_calc = msg_lower.strip().rstrip("?.!")
+        norm_calc = re.sub(r"\bmultiplied\s+by\b", "*", norm_calc)
+        norm_calc = re.sub(r"\btimes\b", "*", norm_calc)
+        norm_calc = re.sub(r"\bdivided\s+by\b", "/", norm_calc)
+        norm_calc = re.sub(r"\bplus\b", "+", norm_calc)
+        norm_calc = re.sub(r"\bminus\b", "-", norm_calc)
+        norm_calc = re.sub(r"(?<=\d)\s*x\s*(?=\d)", "*", norm_calc)
+
+        calc_match = re.match(r"^(?:calculate|compute|what is)?\s*([0-9\.\s\+\-\*\/\(\)\%\^]+)$", norm_calc)
         if calc_match:
             expr = calc_match.group(1).strip()
             # Only trigger if it contains mathematical operators and digits

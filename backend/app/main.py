@@ -59,8 +59,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         first_err = exc.errors()[0] if exc.errors() else {}
         loc = " -> ".join(str(l) for l in first_err.get("loc", []))
         msg = f"Validation failed at '{loc}': {first_err.get('msg', 'Invalid input')}"
+        status_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status_422,
             content={
                 "error": {
                     "code": "VALIDATION_ERROR",

@@ -177,9 +177,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 cl_int = int(content_length)
                 if cl_int > max_size:
                     logger.warning(f"[Security] Request payload too large ({cl_int} bytes) on {path}")
+                    status_413 = getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413)
                     if path.startswith("/api/v1"):
                         return JSONResponse(
-                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            status_code=status_413,
                             content={
                                 "error": {
                                     "code": "PAYLOAD_TOO_LARGE",
@@ -192,7 +193,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                             }
                         )
                     return JSONResponse(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        status_code=status_413,
                         content={
                             "error": "Payload Too Large",
                             "error_code": "PAYLOAD_TOO_LARGE",
