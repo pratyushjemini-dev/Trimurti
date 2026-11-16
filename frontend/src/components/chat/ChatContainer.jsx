@@ -4,7 +4,7 @@ import ChatMessage from './ChatMessage';
 import WelcomeHero from './WelcomeHero';
 import MessageComposer from './MessageComposer';
 import NaradCoreIcon from '../common/NaradCoreIcon';
-import { Wrench, Volume2, Sparkles, Loader2 } from 'lucide-react';
+import { Wrench, Sparkles, Loader2 } from 'lucide-react';
 
 export default function ChatContainer({
   chat,
@@ -16,6 +16,8 @@ export default function ChatContainer({
   draftPrompt = '',
   onSelectPrompt,
   onClearDraftPrompt,
+  onToggleLeftSidebar,
+  isLeftSidebarOpen = true,
   onToggleRightPanel,
   isRightPanelOpen = true,
   isVoiceMode = false,
@@ -29,16 +31,16 @@ export default function ChatContainer({
   onEmergencyStop = null,
   agentState = 'IDLE',
   onVoiceInteraction = null,
-  onOpenKnowledgeBase = null
+  onOpenKnowledgeBase = null,
 }) {
   const scrollRef = useRef(null);
 
-  // Auto-scroll to bottom on new messages or busy state
+  // Auto-scroll to bottom on new messages, streaming tokens, or busy state
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTo({
         top: scrollRef.current.scrollHeight,
-        behavior: 'smooth'
+        behavior: 'smooth',
       });
     }
   }, [messages, isSending, interactionState]);
@@ -46,13 +48,15 @@ export default function ChatContainer({
   return (
     <div className="flex-1 h-full flex flex-col bg-narad-bg bg-tech-grid relative overflow-hidden">
       {/* Subtle scanline overlay */}
-      <div className="scanline-overlay" />
-      
+      <div className="scanline-overlay pointer-events-none" />
+
       {/* Top Header */}
       <ChatHeader
         title={chat ? chat.title : 'NARAD Core Standby'}
         activeProvider={activeProvider}
         activeModel={activeModel}
+        onToggleLeftSidebar={onToggleLeftSidebar}
+        isLeftSidebarOpen={isLeftSidebarOpen}
         onToggleRightPanel={onToggleRightPanel}
         isRightPanelOpen={isRightPanelOpen}
         isVoiceMode={isVoiceMode}
@@ -62,32 +66,34 @@ export default function ChatContainer({
       {/* Main Conversation Scroll Stream */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-4 py-6 space-y-3 flex flex-col relative z-[2]"
+        role="log"
+        aria-live="polite"
+        className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 space-y-3 flex flex-col relative z-[2]"
       >
         {messages.length === 0 ? (
           <WelcomeHero onSelectPrompt={onSelectPrompt} />
         ) : (
-          messages.map((msg) => (
-            <ChatMessage key={msg.id} message={msg} />
-          ))
+          messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)
         )}
 
-        {/* Dynamic Turn-Taking State Indicators */}
-        {isSending && (
-          <div className="py-2 px-4 flex items-center gap-3 animate-fadeIn">
-            <div className="w-8 h-8 rounded-lg border border-narad-saffron/50 bg-narad-card flex items-center justify-center shadow-hud-saffron">
+        {/* Dynamic Turn-Taking State Indicators (only when not already rendering in assistant bubble) */}
+        {isSending && (!messages.length || messages[messages.length - 1].role !== 'assistant') && (
+          <div className="py-2 px-3 sm:px-4 flex items-center gap-3 animate-fadeIn" role="status">
+            <div className="w-8 h-8 rounded-lg border border-narad-saffron/50 bg-narad-card flex items-center justify-center shadow-hud-saffron flex-shrink-0">
               <NaradCoreIcon size={20} animated={true} />
             </div>
-            
+
             {interactionState === 'TOOL_EXECUTION' ? (
               <div className="flex items-center gap-2 font-mono text-xs text-narad-cyan">
                 <Wrench size={14} className="text-narad-cyan animate-pulse" />
-                <span className="tracking-wide font-semibold">KRĪYA // EXECUTING{currentTool ? `: ${currentTool}` : ''}...</span>
+                <span className="tracking-wide font-semibold">
+                  KRĪYA // EXECUTING{currentTool ? `: ${currentTool}` : ''}...
+                </span>
               </div>
             ) : interactionState === 'GENERATING' ? (
               <div className="flex items-center gap-2 font-mono text-xs text-cyan-300">
                 <Sparkles size={14} className="text-cyan-400 animate-spin" />
-                <span className="tracking-wide font-semibold">NARAD // GENERATING...</span>
+                <span className="tracking-wide font-semibold">NARAD // SYNTHESIZING RESPONSE...</span>
               </div>
             ) : (
               <div className="flex items-center gap-2 font-mono text-xs text-narad-saffron">

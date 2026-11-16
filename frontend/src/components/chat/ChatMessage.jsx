@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Copy, Check, ThumbsUp, ThumbsDown, Sparkles, Terminal, AlertCircle, Volume2, Square, Radio } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  ThumbsUp,
+  ThumbsDown,
+  Sparkles,
+  Terminal,
+  AlertCircle,
+  Volume2,
+  Square,
+  Radio,
+  Wrench,
+} from 'lucide-react';
 import NaradCoreIcon from '../common/NaradCoreIcon';
+import MarkdownContent from './MarkdownContent';
 import { vaaniService } from '../../services/voice';
 
 export default function ChatMessage({ message }) {
@@ -30,7 +43,7 @@ export default function ChatMessage({ message }) {
     vaaniService.speak(message.content, {
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
-      onError: () => setIsSpeaking(false)
+      onError: () => setIsSpeaking(false),
     });
   };
 
@@ -65,9 +78,7 @@ export default function ChatMessage({ message }) {
   const rawMeta = message.metadata_json || message.metadata;
   if (rawMeta) {
     try {
-      metadata = typeof rawMeta === 'string' 
-        ? JSON.parse(rawMeta) 
-        : rawMeta;
+      metadata = typeof rawMeta === 'string' ? JSON.parse(rawMeta) : rawMeta;
     } catch {
       metadata = null;
     }
@@ -75,8 +86,18 @@ export default function ChatMessage({ message }) {
 
   // Provider Truth & Anti-Hallucination: Hard execution mode enforcement
   const providerLower = (metadata?.provider || '').toLowerCase();
-  const isCloudProvider = providerLower === 'groq' || providerLower === 'nvidia' || providerLower === 'gemini' || providerLower === 'openrouter';
-  const isLocalProvider = providerLower === 'ollama' || providerLower === 'huggingface' || providerLower === 'task-engine' || providerLower === 'manthan' || providerLower === 'micro-tasks' || providerLower === 'deterministic-engine';
+  const isCloudProvider =
+    providerLower === 'groq' ||
+    providerLower === 'nvidia' ||
+    providerLower === 'gemini' ||
+    providerLower === 'openrouter';
+  const isLocalProvider =
+    providerLower === 'ollama' ||
+    providerLower === 'huggingface' ||
+    providerLower === 'task-engine' ||
+    providerLower === 'manthan' ||
+    providerLower === 'micro-tasks' ||
+    providerLower === 'deterministic-engine';
 
   let executionMode = 'CLOUD';
   if (isLocalProvider || metadata?.execution_mode === 'local' || metadata?.execution === 'local') {
@@ -88,69 +109,18 @@ export default function ChatMessage({ message }) {
   const liveProviderName = metadata?.provider ? metadata.provider.toUpperCase() : 'NARAD';
   const providerTruthLabel = `${liveProviderName} // ${executionMode}`;
   const isMock = metadata?.provider === 'mock-narad';
-  const isError = metadata?.status === 'api_error' || metadata?.status === 'network_error' || metadata?.status === 'error' || metadata?.status === 'offline_rejected';
+  const isError =
+    metadata?.status === 'api_error' ||
+    metadata?.status === 'network_error' ||
+    metadata?.status === 'error' ||
+    metadata?.status === 'offline_rejected';
 
-  // Enhanced Markdown renderer with heading support
-  const renderFormattedContent = (text) => {
-    if (!text) return null;
-    
-    const lines = text.split('\n');
-    return lines.map((line, idx) => {
-      // Heading detection
-      if (line.trim().startsWith('### ')) {
-        return (
-          <h4 key={idx} className="text-narad-cyan/85 font-display font-semibold text-xs tracking-wide mt-3 mb-1">
-            {line.trim().slice(4)}
-          </h4>
-        );
-      }
-      if (line.trim().startsWith('## ')) {
-        return (
-          <h3 key={idx} className="text-narad-cyan font-display font-semibold text-sm tracking-wide mt-3 mb-1.5">
-            {line.trim().slice(3)}
-          </h3>
-        );
-      }
-
-      const parts = line.split(/(\*\*.*?\*\*|`.*?`)/g);
-      
-      const formattedLine = parts.map((part, pIdx) => {
-        if (part.startsWith('**') && part.endsWith('**')) {
-          return (
-            <strong key={pIdx} className="text-cyan-200 font-semibold">
-              {part.slice(2, -2)}
-            </strong>
-          );
-        }
-        if (part.startsWith('`') && part.endsWith('`')) {
-          return (
-            <code key={pIdx} className="bg-narad-card/80 px-1.5 py-0.5 rounded text-narad-cyan font-mono text-xs border border-narad-border/40">
-              {part.slice(1, -1)}
-            </code>
-          );
-        }
-        return part;
-      });
-
-      if (line.trim().startsWith('•') || line.trim().startsWith('-')) {
-        return (
-          <div key={idx} className="flex items-start gap-2 my-0.5 pl-1">
-            <span className="text-narad-saffron text-xs mt-1 flex-shrink-0">•</span>
-            <span className="flex-1">{formattedLine}</span>
-          </div>
-        );
-      }
-
-      if (line.trim() === '') {
-        return <div key={idx} className="h-1.5" />;
-      }
-
-      return <p key={idx} className="leading-relaxed">{formattedLine}</p>;
-    });
-  };
+  const toolsExecuted = metadata?.tools_executed || [];
 
   return (
-    <div 
+    <div
+      role="article"
+      aria-label={isUser ? 'User message' : 'NARAD response'}
       className={`group flex items-start gap-3 w-full py-1.5 animate-fadeIn ${
         isUser ? 'flex-row-reverse' : 'flex-row'
       }`}
@@ -165,12 +135,14 @@ export default function ChatMessage({ message }) {
       )}
 
       {/* Message Bubble Container */}
-      <div className={`max-w-[82%] sm:max-w-[76%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+      <div className={`max-w-[85%] sm:max-w-[78%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
         {/* Author Label, Status, and Timestamp */}
         <div className="flex items-center gap-2 mb-1.5 px-1 select-none flex-wrap">
-          <span className={`text-[10px] font-mono font-semibold tracking-wider ${
-            isUser ? 'text-narad-textDim' : 'text-narad-saffron'
-          }`}>
+          <span
+            className={`text-[10px] font-mono font-semibold tracking-wider ${
+              isUser ? 'text-narad-textDim' : 'text-narad-saffron'
+            }`}
+          >
             {isUser ? 'YOU' : 'NARAD'}
           </span>
 
@@ -187,11 +159,13 @@ export default function ChatMessage({ message }) {
           )}
 
           {!isUser && (
-            <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-md border font-semibold ${
-              executionMode === 'LOCAL'
-                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-            }`}>
+            <span
+              className={`text-[9px] font-mono px-1.5 py-0.5 rounded-md border font-semibold ${
+                executionMode === 'LOCAL'
+                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+              }`}
+            >
               {executionMode}
             </span>
           )}
@@ -217,7 +191,7 @@ export default function ChatMessage({ message }) {
 
         {/* Message Bubble */}
         <div
-          className={`relative p-4 rounded-xl text-sm transition-all duration-200 ${
+          className={`relative p-4 rounded-xl text-sm transition-all duration-200 w-full ${
             isUser
               ? 'bg-gradient-to-br from-narad-card/95 to-narad-card/70 border border-narad-borderBright/60 text-slate-100 shadow-hud-subtle'
               : isError
@@ -233,19 +207,55 @@ export default function ChatMessage({ message }) {
             </>
           )}
 
-          {/* Content */}
-          <div className="font-sans text-sm selection:bg-narad-cyan/30 selection:text-white space-y-0.5 message-content">
-            {renderFormattedContent(message.content)}
+          {/* Executed Tools Badge (if Krīya executed tools during turn) */}
+          {!isUser && toolsExecuted.length > 0 && (
+            <div className="mb-2.5 p-2 rounded-lg bg-[#070c18] border border-narad-cyan/20 text-xs font-mono">
+              <div className="flex items-center gap-1.5 text-narad-cyan text-[10px] font-semibold tracking-wider mb-1">
+                <Wrench size={11} className="text-narad-cyan" />
+                <span>KRĪYA // TOOLS EXECUTED ({toolsExecuted.length})</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {toolsExecuted.map((t, tIdx) => {
+                  const toolName = t.tool_name || t.tool || t.name || 'tool';
+                  return (
+                    <span
+                      key={tIdx}
+                      className="px-1.5 py-0.5 rounded bg-narad-card/80 border border-narad-border/40 text-[10px] text-slate-300 font-mono flex items-center gap-1"
+                    >
+                      <span className="w-1 h-1 rounded-full bg-emerald-400" />
+                      {toolName}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Content with Markdown & Code Highlighting */}
+          <div className="message-content">
+            <MarkdownContent content={message.content} isStreaming={message.isStreaming} />
           </div>
 
-          {/* Assistant Action Bar */}
-          {!isUser && (
-            <div className="mt-3 pt-2.5 border-t border-narad-border/20 flex items-center justify-between text-[11px] font-mono text-narad-textDim select-none">
+          {/* Assistant Action Bar & Streaming Indicator */}
+          {!isUser && message.isStreaming && (
+            <div className="mt-2.5 pt-2 border-t border-narad-border/20 flex items-center gap-2 text-[10px] font-mono text-narad-cyan/80 select-none">
+              <span className="w-1.5 h-1.5 rounded-full bg-narad-cyan animate-pulse shadow-[0_0_6px_#00f0ff]" />
+              <span className="tracking-wider">SYNTHESIZING DIRECTIVE...</span>
+            </div>
+          )}
+
+          {!isUser && !message.isStreaming && (
+            <div className="mt-3 pt-2.5 border-t border-narad-border/20 flex items-center justify-between text-[11px] font-mono text-narad-textDim select-none flex-wrap gap-2">
               {/* Model Source Tag: Truthful Provider & Execution Mode Badge */}
               {isError ? (
-                <span className="text-[10px] text-rose-400 flex items-center gap-1 font-semibold" title={metadata?.why_this_choice || ''}>
+                <span
+                  className="text-[10px] text-rose-400 flex items-center gap-1 font-semibold"
+                  title={metadata?.why_this_choice || ''}
+                >
                   <AlertCircle size={11} />
-                  <span>{metadata?.provider ? `${metadata.provider.toUpperCase()} FAILED` : 'REQUEST FAILED'}</span>
+                  <span>
+                    {metadata?.provider ? `${metadata.provider.toUpperCase()} FAILED` : 'REQUEST FAILED'}
+                  </span>
                 </span>
               ) : metadata?.status === 'unconfigured' ? (
                 <span className="text-[10px] text-amber-400/90 flex items-center gap-1 font-semibold">
@@ -258,17 +268,20 @@ export default function ChatMessage({ message }) {
                   <span>SIMULATED // LOCAL</span>
                 </span>
               ) : executionMode === 'LOCAL' ? (
-                <span 
-                  className="text-[10px] text-amber-400 flex items-center gap-1.5 font-semibold tracking-wider" 
-                  title={metadata?.why_this_choice || `${liveProviderName} on-device local inference via ${metadata?.endpoint || '127.0.0.1'}`}
+                <span
+                  className="text-[10px] text-amber-400 flex items-center gap-1.5 font-semibold tracking-wider"
+                  title={
+                    metadata?.why_this_choice ||
+                    `${liveProviderName} on-device local inference via ${metadata?.endpoint || '127.0.0.1'}`
+                  }
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_6px_#fbbf24]" />
                   <Sparkles size={11} className="text-amber-400" />
                   <span>{providerTruthLabel}</span>
                 </span>
               ) : (
-                <span 
-                  className="text-[10px] text-emerald-400 flex items-center gap-1.5 font-semibold tracking-wider" 
+                <span
+                  className="text-[10px] text-emerald-400 flex items-center gap-1.5 font-semibold tracking-wider"
                   title={metadata?.why_this_choice || `${liveProviderName} remote cloud inference API`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_6px_#34d399]" />
@@ -280,25 +293,29 @@ export default function ChatMessage({ message }) {
               <div className="flex items-center gap-1">
                 {/* Feedback */}
                 <button
+                  type="button"
                   onClick={() => setFeedback(feedback === 'like' ? null : 'like')}
-                  className={`p-1 rounded-md transition-colors ${
+                  className={`p-1 rounded-md transition-colors cursor-pointer ${
                     feedback === 'like'
                       ? 'text-emerald-400 bg-emerald-500/10'
                       : 'text-narad-textDim hover:text-white hover:bg-narad-card'
                   }`}
-                  title="Accurate"
+                  title="Accurate response"
+                  aria-label="Mark response as accurate"
                 >
                   <ThumbsUp size={11} />
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setFeedback(feedback === 'dislike' ? null : 'dislike')}
-                  className={`p-1 rounded-md transition-colors ${
+                  className={`p-1 rounded-md transition-colors cursor-pointer ${
                     feedback === 'dislike'
                       ? 'text-rose-400 bg-rose-500/10'
                       : 'text-narad-textDim hover:text-white hover:bg-narad-card'
                   }`}
-                  title="Inaccurate"
+                  title="Inaccurate response"
+                  aria-label="Mark response as inaccurate"
                 >
                   <ThumbsDown size={11} />
                 </button>
@@ -306,13 +323,15 @@ export default function ChatMessage({ message }) {
                 {/* Speak Button */}
                 {!isError && (
                   <button
+                    type="button"
                     onClick={handleToggleSpeak}
                     className={`flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded-md cursor-pointer ${
                       isSpeaking
                         ? 'text-cyan-300 bg-cyan-500/20 border border-cyan-500/40 shadow-glow-cyan animate-pulse'
                         : 'text-narad-textDim hover:text-narad-cyan hover:bg-narad-card'
                     }`}
-                    title={isSpeaking ? "Stop speaking" : "Speak via Vāṇī"}
+                    title={isSpeaking ? 'Stop speaking' : 'Speak response via Vāṇī'}
+                    aria-label={isSpeaking ? 'Stop speech' : 'Speak response aloud'}
                   >
                     {isSpeaking ? (
                       <>
@@ -320,9 +339,7 @@ export default function ChatMessage({ message }) {
                         <span className="text-[9px] font-mono font-semibold text-cyan-300">STOP</span>
                       </>
                     ) : (
-                      <>
-                        <Volume2 size={11} />
-                      </>
+                      <Volume2 size={11} />
                     )}
                   </button>
                 )}
@@ -331,9 +348,11 @@ export default function ChatMessage({ message }) {
 
                 {/* Copy */}
                 <button
+                  type="button"
                   onClick={handleCopy}
                   className="hover:text-narad-cyan flex items-center gap-1 transition-colors px-1.5 py-0.5 rounded-md hover:bg-narad-card cursor-pointer"
-                  title="Copy"
+                  title="Copy full response"
+                  aria-label="Copy message text to clipboard"
                 >
                   {copied ? (
                     <Check size={11} className="text-emerald-400" />
@@ -357,9 +376,10 @@ export default function ChatMessage({ message }) {
 
       {/* User Terminal Glyph */}
       {isUser && (
-        <div 
+        <div
           className="w-8 h-8 rounded-lg border border-narad-border bg-narad-card flex items-center justify-center text-narad-cyan flex-shrink-0 mt-1 shadow-hud-subtle"
           title="Owner Input"
+          aria-hidden="true"
         >
           <Terminal size={15} />
         </div>

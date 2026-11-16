@@ -14,7 +14,13 @@ import { useChatSessions } from './hooks/useChatSessions';
 
 export default function App() {
   const [isSending, setIsSending] = useState(false);
-  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(false);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 1200;
+    }
+    return true;
+  });
   const [draftPrompt, setDraftPrompt] = useState('');
   const [isKnowledgeModalOpen, setIsKnowledgeModalOpen] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
@@ -119,6 +125,10 @@ export default function App() {
     setDraftPrompt('');
   }, []);
 
+  const handleToggleLeftSidebar = useCallback(() => {
+    setIsLeftSidebarOpen((prev) => !prev);
+  }, []);
+
   const handleToggleRightPanel = useCallback(() => {
     setIsRightPanelOpen((prev) => !prev);
   }, []);
@@ -142,12 +152,22 @@ export default function App() {
     let currentChatId = activeChatId;
 
     const tempUserMsg = {
-      id: `temp-${Date.now()}`,
+      id: `usr-${Date.now()}`,
       role: 'user',
       content,
       created_at: new Date().toISOString(),
     };
-    setMessages((prev) => [...prev, tempUserMsg]);
+
+    const tempAstId = `ast-${Date.now()}`;
+    const tempAstMsg = {
+      id: tempAstId,
+      role: 'assistant',
+      content: '',
+      isStreaming: true,
+      created_at: new Date().toISOString(),
+    };
+
+    setMessages((prev) => [...prev, tempUserMsg, tempAstMsg]);
     setIsSending(true);
     setInteractionState('THINKING');
     setCurrentTool(null);
@@ -158,87 +178,204 @@ export default function App() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    let streamedText = '';
+    let streamSucceeded = false;
+    let finalDonePayload = null;
+
     try {
-      const res = await api.sendChat(
+      await api.streamChat(
         content,
         currentChatId,
         null,
         null,
         isVoiceMode,
+        (evt) => {
+          if (!evt) return;
+          if (evt.event === 'session') {
+            if (!currentChatId && evt.chat_id) {
+              currentChatId = evt.chat_id;
+              setActiveChatId(evt.chat_id);
+              localStorage.setItem('narad_active_chat_id', evt.chat_id);
+            }
+          } else if (evt.event === 'thinking') {
+            setInteractionState('THINKING');
+          } else if (evt.event === 'tool_execution') {
+            setInteractionState('TOOL_EXECUTION');
+            const tools = evt.tools || [];
+            if (tools.length > 0) {
+              setCurrentTool(tools[0].tool_name || tools[0].name || tools[0].tool || 'kriya');
+            }
+          } else if (evt.event === 'token') {
+            streamSucceeded = true;
+            setInteractionState('GENERATING');
+            streamedText += evt.token || '';
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAstId ? { ...m, content: streamedText, isStreaming: true } : m
+              )
+            );
+          } else if (evt.event === 'done') {
+            finalDonePayload = evt;
+          } else if (evt.event === 'cancelled') {
+            handleCancelOperation();
+          } else if (evt.event === 'error') {
+            throw new Error(evt.detail || 'Core generation error');
+          }
+        },
         controller.signal
       );
 
-      if (!currentChatId && res.chat_id) {
-        currentChatId = res.chat_id;
-        setActiveChatId(res.chat_id);
-        localStorage.setItem('narad_active_chat_id', res.chat_id);
+      // Finalize assistant response when stream completed successfully
+      if (finalDonePayload || streamSucceeded) {
+        const telemetryPayload = {
+          provider: finalDonePayload?.provider || 'local',
+          model: finalDonePayload?.model || 'narad',
+          latency_ms: finalDonePayload?.latency_ms || 0,
+          status: finalDonePayload?.status || 'success',
+          fallback: finalDonePayload?.fallback || false,
+          fallback_path: finalDonePayload?.fallback_path,
+          fallback_reason: finalDonePayload?.fallback_reason,
+          route_reason: finalDonePayload?.route_reason,
+          tools_executed: finalDonePayload?.tools_executed || [],
+        };
+        setLastTelemetry(telemetryPayload);
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempAstId
+              ? {
+                  ...m,
+                  content: streamedText,
+                  isStreaming: false,
+                  metadata_json: JSON.stringify(telemetryPayload),
+                }
+              : m
+          )
+        );
+
+        const voiceSettings = vaaniService.getSettings();
+        const shouldSpeak =
+          (isVoiceMode || voiceSettings.autoSpeak) &&
+          streamedText &&
+          finalDonePayload?.status !== 'error' &&
+          finalDonePayload?.status !== 'service_unavailable';
+
+        if (shouldSpeak) {
+          setInteractionState('SPEAKING');
+          vaaniService.speak(streamedText, {
+            onStart: () => setInteractionState('SPEAKING'),
+            onEnd: () => setInteractionState('IDLE'),
+            onError: () => setInteractionState('IDLE'),
+          });
+        } else {
+          setInteractionState('IDLE');
+        }
+
+        loadChats();
+        loadHealth();
+        return;
       }
 
-      const executedTools = res.tools_executed || [];
-      if (executedTools.length > 0) {
-        setCurrentTool(executedTools[0].tool_name || executedTools[0].name || 'kriya');
-      }
-
-      const telemetryPayload = {
-        provider: res.provider,
-        model: res.model,
-        latency_ms: res.latency_ms,
-        status: res.status,
-        fallback: res.fallback,
-        fallback_path: res.fallback_path,
-        fallback_reason: res.fallback_reason,
-        route_reason: res.route_reason,
-        tools_executed: res.tools_executed,
-      };
-      setLastTelemetry(telemetryPayload);
-
-      setMessages((prev) => [
-        ...prev.filter((m) => m.id !== tempUserMsg.id),
-        res.user_message || tempUserMsg,
-        res.assistant_message || {
-          id: `ast-${Date.now()}`,
-          role: 'assistant',
-          content: res.response,
-          metadata_json: JSON.stringify(telemetryPayload),
-          created_at: new Date().toISOString(),
-        },
-      ]);
-
-      const voiceSettings = vaaniService.getSettings();
-      const shouldSpeak =
-        (isVoiceMode || voiceSettings.autoSpeak) &&
-        res.response &&
-        res.status !== 'error' &&
-        res.status !== 'service_unavailable';
-
-      if (shouldSpeak) {
-        setInteractionState('SPEAKING');
-        vaaniService.speak(res.response, {
-          onStart: () => setInteractionState('SPEAKING'),
-          onEnd: () => setInteractionState('IDLE'),
-          onError: () => setInteractionState('IDLE'),
-        });
-      } else {
-        setInteractionState('IDLE');
-      }
-
-      loadChats();
-      loadHealth();
-    } catch (err) {
-      if (err.name === 'AbortError') {
-        console.log('[NARAD] Request cancelled by user.');
+      // If streamChat ended without tokens or done payload, fall back to sendChat
+      throw new Error('Stream finished prematurely without response tokens');
+    } catch (streamErr) {
+      if (streamErr.name === 'AbortError') {
+        console.log('[NARAD] Directive cancelled by user.');
         handleCancelOperation();
         return;
       }
 
-      console.error('Failed to transmit directive:', err);
+      // If we didn't receive any streamed tokens, try fallback to standard api.sendChat
+      if (!streamSucceeded && !controller.signal.aborted) {
+        console.warn('[NARAD] SSE stream unavailable, engaging standard fallback dispatch:', streamErr);
+        try {
+          const res = await api.sendChat(
+            content,
+            currentChatId,
+            null,
+            null,
+            isVoiceMode,
+            controller.signal
+          );
+
+          if (!currentChatId && res.chat_id) {
+            currentChatId = res.chat_id;
+            setActiveChatId(res.chat_id);
+            localStorage.setItem('narad_active_chat_id', res.chat_id);
+          }
+
+          const executedTools = res.tools_executed || [];
+          if (executedTools.length > 0) {
+            setCurrentTool(executedTools[0].tool_name || executedTools[0].name || 'kriya');
+          }
+
+          const telemetryPayload = {
+            provider: res.provider,
+            model: res.model,
+            latency_ms: res.latency_ms,
+            status: res.status,
+            fallback: res.fallback,
+            fallback_path: res.fallback_path,
+            fallback_reason: res.fallback_reason,
+            route_reason: res.route_reason,
+            tools_executed: res.tools_executed,
+          };
+          setLastTelemetry(telemetryPayload);
+
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAstId
+                ? res.assistant_message || {
+                    id: tempAstId,
+                    role: 'assistant',
+                    content: res.response,
+                    isStreaming: false,
+                    metadata_json: JSON.stringify(telemetryPayload),
+                    created_at: new Date().toISOString(),
+                  }
+                : m
+            )
+          );
+
+          const voiceSettings = vaaniService.getSettings();
+          const shouldSpeak =
+            (isVoiceMode || voiceSettings.autoSpeak) &&
+            res.response &&
+            res.status !== 'error' &&
+            res.status !== 'service_unavailable';
+
+          if (shouldSpeak) {
+            setInteractionState('SPEAKING');
+            vaaniService.speak(res.response, {
+              onStart: () => setInteractionState('SPEAKING'),
+              onEnd: () => setInteractionState('IDLE'),
+              onError: () => setInteractionState('IDLE'),
+            });
+          } else {
+            setInteractionState('IDLE');
+          }
+
+          loadChats();
+          loadHealth();
+          return;
+        } catch (fallbackErr) {
+          if (fallbackErr.name === 'AbortError') {
+            handleCancelOperation();
+            return;
+          }
+          console.error('[NARAD] Fallback dispatch failed:', fallbackErr);
+        }
+      }
+
+      // Display clean error state in assistant bubble
+      console.error('Directive transmission failure:', streamErr);
       vaaniService.stopSpeaking();
       setInteractionState('ERROR');
 
       const errorPayload = {
-        id: `err-${Date.now()}`,
+        id: tempAstId,
         role: 'assistant',
-        content: `⚠️ **NARAD Core Communication Failure:** ${err.message || 'Unable to connect to local server.'}`,
+        content: `⚠️ **NARAD Core Communication Failure:** ${streamErr.message || 'Unable to connect to local server.'}`,
         created_at: new Date().toISOString(),
         metadata_json: JSON.stringify({
           provider: 'error',
@@ -247,11 +384,10 @@ export default function App() {
           latency_ms: 0,
         }),
       };
-      setMessages((prev) => [
-        ...prev.filter((m) => m.id !== tempUserMsg.id),
-        tempUserMsg,
-        errorPayload,
-      ]);
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempAstId ? errorPayload : m))
+      );
 
       setTimeout(() => {
         setInteractionState('IDLE');
@@ -362,7 +498,23 @@ export default function App() {
   const activeProvider = lastTelemetry?.provider || healthData?.active_provider || 'groq';
 
   return (
-    <div className="flex h-screen w-screen bg-narad-bg overflow-hidden text-narad-text select-none font-sans">
+    <div className="flex h-screen w-screen bg-narad-bg overflow-hidden text-narad-text select-none font-sans relative">
+      {/* Mobile Backdrops */}
+      {isLeftSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden transition-opacity"
+          onClick={() => setIsLeftSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      {isRightPanelOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden transition-opacity"
+          onClick={() => setIsRightPanelOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* 1. Left Sidebar */}
       <LeftSidebar
         chats={chats}
@@ -377,6 +529,8 @@ export default function App() {
         memoryCount={memoryCount}
         onOpenAgentTools={() => setIsAgentToolsModalOpen(true)}
         onOpenSystemSettings={() => setIsVoiceSettingsOpen(true)}
+        isOpen={isLeftSidebarOpen}
+        onClose={() => setIsLeftSidebarOpen(false)}
       />
 
       {/* 2. Center Conversation Interface */}
@@ -392,6 +546,8 @@ export default function App() {
           draftPrompt={draftPrompt}
           onSelectPrompt={handleSelectPrompt}
           onClearDraftPrompt={handleClearDraftPrompt}
+          onToggleLeftSidebar={handleToggleLeftSidebar}
+          isLeftSidebarOpen={isLeftSidebarOpen}
           onToggleRightPanel={handleToggleRightPanel}
           isRightPanelOpen={isRightPanelOpen}
           isVoiceMode={isVoiceMode}
@@ -416,6 +572,7 @@ export default function App() {
         messages={messages}
         onSelectPrompt={handleSelectPrompt}
         isOpen={isRightPanelOpen}
+        onClose={() => setIsRightPanelOpen(false)}
         lastTelemetry={lastTelemetry}
         isSending={isSending}
         isVoiceMode={isVoiceMode}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, RefreshCw } from 'lucide-react';
+import { Activity, RefreshCw, X } from 'lucide-react';
 import SystemStatus from './SystemStatus';
 import ProviderInfo from './ProviderInfo';
 import ContextPanel from './ContextPanel';
@@ -16,6 +16,7 @@ export default function RightSidebar({
   messages = [],
   onSelectPrompt,
   isOpen = true,
+  onClose = null,
   lastTelemetry = null,
   isSending = false,
   isVoiceMode = false,
@@ -25,7 +26,7 @@ export default function RightSidebar({
   if (!isOpen) return null;
 
   return (
-    <aside className="w-80 h-full bg-narad-surface border-l border-narad-border flex flex-col select-none overflow-y-auto flex-shrink-0 z-10 transition-all duration-200 saffron-accent-top">
+    <aside className="fixed inset-y-0 right-0 z-50 lg:relative lg:z-10 w-80 max-w-[85vw] h-full bg-narad-surface border-l border-narad-border flex flex-col select-none overflow-y-auto flex-shrink-0 transition-all duration-200 saffron-accent-top shadow-2xl lg:shadow-none">
       {/* HUD Header */}
       <div className="p-4 border-b border-narad-border flex items-center justify-between sticky top-0 bg-narad-surface/95 backdrop-blur-xl z-10">
         <div className="flex items-center gap-2">
@@ -38,13 +39,25 @@ export default function RightSidebar({
           </span>
         </div>
 
-        <button
-          onClick={onRefreshHealth}
-          className="p-1.5 rounded-md text-narad-textDim hover:text-narad-cyan hover:bg-narad-card transition-all duration-200 cursor-pointer hover:rotate-180"
-          title="Refresh Telemetry"
-        >
-          <RefreshCw size={13} />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={onRefreshHealth}
+            className="p-1.5 rounded-md text-narad-textDim hover:text-narad-cyan hover:bg-narad-card transition-all duration-200 cursor-pointer hover:rotate-180"
+            title="Refresh Telemetry"
+          >
+            <RefreshCw size={13} />
+          </button>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="lg:hidden p-1.5 rounded-md text-narad-textDim hover:text-white hover:bg-narad-card transition-colors cursor-pointer"
+              title="Close Telemetry"
+              aria-label="Close telemetry sidebar"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Modular HUD Content */}

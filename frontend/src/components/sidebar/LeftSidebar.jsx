@@ -5,7 +5,8 @@ import {
   Database,
   Brain,
   Wrench,
-  Settings
+  Settings,
+  X
 } from 'lucide-react';
 import ConversationItem from './ConversationItem';
 import SystemIdentity from './SystemIdentity';
@@ -23,7 +24,9 @@ export default function LeftSidebar({
   onOpenSmritiMemory,
   memoryCount = 0,
   onOpenAgentTools,
-  onOpenSystemSettings
+  onOpenSystemSettings,
+  isOpen = false,
+  onClose = null
 }) {
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -31,8 +34,22 @@ export default function LeftSidebar({
     (chat.title || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const handleSelectChat = (chatId) => {
+    if (onSelectChat) onSelectChat(chatId);
+    if (onClose) onClose();
+  };
+
+  const handleNewChat = () => {
+    if (onNewChat) onNewChat();
+    if (onClose) onClose();
+  };
+
   return (
-    <aside className="w-72 h-full bg-narad-surface border-r border-narad-border flex flex-col select-none relative z-20 flex-shrink-0 saffron-accent-top">
+    <aside
+      className={`fixed inset-y-0 left-0 z-50 md:relative md:z-20 w-72 h-full bg-narad-surface border-r border-narad-border flex flex-col select-none flex-shrink-0 saffron-accent-top transition-transform duration-300 ease-in-out ${
+        isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+      }`}
+    >
       {/* 1. NARAD Identity & Header */}
       <div className="p-4 border-b border-narad-border flex flex-col gap-3 bg-gradient-panel">
         <div className="flex items-center justify-between">
@@ -53,18 +70,31 @@ export default function LeftSidebar({
             </div>
           </div>
 
-          <div
-            className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-narad-border text-[10px] font-mono text-narad-textDim bg-narad-card/50"
-            title={isHealthy ? "Local loopback connection active" : "Local backend unreachable"}
-          >
-            <span className={`w-2 h-2 rounded-full ${isHealthy ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-rose-500 shadow-[0_0_6px_#f43f5e]'}`} />
-            <span className="font-semibold">{isHealthy ? 'LIVE' : 'OFFLINE'}</span>
+          <div className="flex items-center gap-2">
+            <div
+              className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-narad-border text-[10px] font-mono text-narad-textDim bg-narad-card/50"
+              title={isHealthy ? "Local loopback connection active" : "Local backend unreachable"}
+            >
+              <span className={`w-2 h-2 rounded-full ${isHealthy ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-rose-500 shadow-[0_0_6px_#f43f5e]'}`} />
+              <span className="font-semibold">{isHealthy ? 'LIVE' : 'OFFLINE'}</span>
+            </div>
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="md:hidden p-1.5 rounded-lg border border-narad-border/60 text-narad-textDim hover:text-white hover:bg-narad-card transition-colors cursor-pointer"
+                aria-label="Close navigation sidebar"
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
         </div>
 
         {/* 2. New Briefing Action — Premium gradient button */}
         <button
-          onClick={onNewChat}
+          onClick={handleNewChat}
           className="w-full py-2.5 px-3 rounded-lg bg-gradient-to-r from-narad-saffron/15 via-narad-cyan/10 to-narad-saffron/15 hover:from-narad-saffron/25 hover:via-narad-cyan/20 hover:to-narad-saffron/25 border border-narad-saffron/40 hover:border-narad-saffron/70 text-narad-gold font-mono text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98] group shadow-hud-saffron cursor-pointer"
         >
           <Plus size={15} className="group-hover:rotate-90 transition-transform duration-300 text-narad-saffron" />
@@ -106,7 +136,7 @@ export default function LeftSidebar({
               key={chat.id}
               chat={chat}
               isActive={chat.id === activeChatId}
-              onSelect={onSelectChat}
+              onSelect={handleSelectChat}
               onDelete={onDeleteChat}
             />
           ))
