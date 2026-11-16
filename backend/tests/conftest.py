@@ -89,12 +89,14 @@ def reset_global_test_state():
     # Reset state before test
     agent_brain.set_mode(RuntimeMode.AUTO)
     connectivity_service._cached_online = True
+    connectivity_service._last_probe_time = time.time()
 
     yield
 
     # Reset state after test
     agent_brain.set_mode(RuntimeMode.AUTO)
     connectivity_service._cached_online = True
+    connectivity_service._last_probe_time = time.time()
     for p in provider_manager.get_all_providers().values():
         p._cooldown_until = 0.0
         p._auth_error_latched = False

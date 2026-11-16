@@ -811,11 +811,20 @@ class MacComputerAdapter(ComputerAdapter):
                 activate
                 set foundTracks to (every track whose name contains "{sanitized_track}")
                 if (count of foundTracks) > 0 then
-                    play (item 1 of foundTracks)
+                    set targetTrack to item 1 of foundTracks
+                    set tName to ""
+                    set aName to ""
+                    try
+                        set tName to name of targetTrack
+                        set aName to artist of targetTrack
+                    end try
+                    play targetTrack
                     delay 0.5
                     set pState to player state as string
-                    set tName to name of current track
-                    set aName to artist of current track
+                    try
+                        set tName to name of current track
+                        set aName to artist of current track
+                    end try
                     return "PLAYING|||" & pState & "|||" & tName & "|||" & aName
                 else
                     -- Not in local library, start general playback or report exact observation
