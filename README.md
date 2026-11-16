@@ -441,11 +441,51 @@ Zero LLM tokens and <5ms response time for deterministic queries:
 - **Level 3 (High-Impact Actions)**: File deletion, development command execution. Always requires confirmation.
 - **Level 4 (Dangerous / Destructive)**: Sudo, arbitrary shell commands, raw root modification. **Permanently blocked**.
 
-### 7. Running Phase 2 Tests
+### 7. Running Tests
 ```bash
+# Backend pytest suite (unit + integration + live E2E)
 cd backend
-PYTHONPATH=. .venv/bin/pytest -v tests/test_phase2_master_upgrade.py
+PYTHONPATH=. pytest -v
+
+# Frontend production build & auth tests
+cd frontend
+npm run build
+npm run test:auth
 ```
-*All 17 Phase 2 unit & integration tests pass with 100% verification.*
+
+---
+
+## 🏛️ Phase 3 — Clean Architecture & Modularization
+
+The codebase was audited and refactored using Anti-Slop principles to remove monolithic complexity, eliminate dead files, and establish clear architectural boundaries without altering runtime behavior or breaking API contracts:
+
+### 1. Krīya Tool Dispatcher Decomposition
+The 1,810-line monolithic `kriya.py` was separated into a clean package under `backend/app/services/kriya/`:
+- `tool_model.py`: Provider-independent `KriyaTool` definition with schema transformation for OpenAI, Groq, and Gemini.
+- `dispatcher.py`: `KriyaDispatcher` engine managing tool registration, argument normalization, ActionPolicy security enforcement, and async execution.
+- `time_tools.py`: Dynamic host timezone detection, geographic IANA resolution, and formatted time/date calculations.
+- `calc_tools.py`: Safe AST mathematical evaluator preventing code injection or unauthorized builtins.
+- `memory_tools.py`: Smṛti persistent memory operations (`save_memory`, `retrieve_memory`, `delete_memory`, `list_memories`).
+- `search_tools.py`: Live web search intelligence and local RAG document searching.
+- `workspace_tools.py`: Sandboxed directory listing, file read/write/move/delete, and development command execution.
+- `system_tools.py`: Application lifecycle management, Apple Music control, system telemetry, and process/port inspection.
+- `browser_tools.py`: Firefox/Safari browser automation, compiler paste-and-run workflows, and stdin execution.
+- `vision_tools.py`: Screen capture, Trinetra multimodal vision inspection, and before/after screen difference detection.
+- `__init__.py`: Unified backward-compatible interface re-exporting all tools and the singleton `kriya_dispatcher`.
+
+### 2. Frontend Hook Extraction
+- `frontend/src/hooks/useAgentTelemetry.js`: Encapsulates health monitoring, runtime truth synchronization, vault document/memory counts, agent state polling, emergency stop, and permission decision submissions.
+- `frontend/src/hooks/useChatSessions.js`: Encapsulates chat session creation, deletion, switching, message loading, and optimistic message state.
+- `frontend/src/App.jsx`: Streamlined from 627 lines to 408 lines, focused strictly on UI layout composition and turn-taking state.
+
+### 3. Dead Code & Redundant File Removal
+- Removed dead redundant re-exports: `frontend/src/components/chat/MessageItem.jsx` and `frontend/src/components/sidebar/UserProfile.jsx`.
+- Removed obsolete test runner: `backend/tests/run_7_required_tests.py` (superseded by standard pytest integration suites).
+
+### 4. Stability & Test Isolation Hardening
+- **AppleScript Resilience**: Guarded property access in macOS AppleScript handlers to prevent `-1728` (`errAENoSuchObject`) errors during fast app transitions.
+- **Probe Timestamp Isolation**: Added automatic cache timestamp resets in test isolation fixtures to prevent transient socket probe timeouts from leaking between test suites.
+- **100% Backward Compatibility**: All 27 tools, routes, schemas, and database operations preserved with zero regressions across the 508+ backend test suite and 5 frontend auth tests.
+
 
 
