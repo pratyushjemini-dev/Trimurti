@@ -1,0 +1,89 @@
+version: '3.8'
+
+# =============================================================================
+# NARAD Full-Stack Production Container Orchestration
+# Services:
+#   - narad-web:  React + Vite static assets served via Nginx with SSE proxy (Port 80)
+#   - narad-api:  FastAPI Core Python backend (Port 8000)
+#   - narad-db:   PostgreSQL 16 persistence tier
+# =============================================================================
+
+services:
+  narad-db:
+    image: postgres:16-alpine
+    container_name: narad-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-narad}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-narad_secure_password}
+      POSTGRES_DB: ${POSTGRES_DB:-narad}
+    volumes:
+      - narad_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-narad} -d ${POSTGRES_DB:-narad}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - narad-network
+
+  narad-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: narad-api
+    restart: unless-stopped
+    depends_on:
+      narad-db:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      ENVIRONMENT: CLOUD
+      NARAD_RUNTIME_MODE: cloud
+      PORT: 8000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-narad}:${POSTGRES_PASSWORD:-narad_secure_password}@narad-db:5432/${POSTGRES_DB:-narad}
+      NARAD_API_KEY: ${NARAD_API_KEY:-}
+      CORS_ORIGINS: "http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1:5173,https://narad.local"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_PER_MINUTE: "120"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - narad-network
+
+  narad-web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: narad-web
+    restart: unless-stopped
+    depends_on:
+      narad-api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - narad-network
+
+volumes:
+  narad_postgres_data:
+    name: narad_postgres_data
+
+networks:
+  narad-network:
+    name: narad-network
+    driver: bridge

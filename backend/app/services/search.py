@@ -33,7 +33,7 @@ class WebSearchService:
     Returns normalized results containing title, url, source, and snippet.
     """
 
-    def __init__(self, timeout: float = 12.0):
+    def __init__(self, timeout: float = 3.5):
         self.timeout = timeout
 
     def _clean_url(self, raw_url: str) -> str:

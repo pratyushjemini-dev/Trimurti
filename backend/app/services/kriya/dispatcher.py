@@ -220,7 +220,8 @@ class KriyaDispatcher:
                 },
                 "required": ["query"]
             },
-            handler=web_search
+            handler=web_search,
+            timeout=20
         ))
 
         # 9. search_knowledge (Local Knowledge Base V2.2)

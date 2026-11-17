@@ -30,16 +30,18 @@ def is_port_listening(host: str, port: int) -> bool:
         return False
 
 
-def wait_for_server_ready(url: str, timeout: float = 6.0) -> bool:
+def wait_for_server_ready(url: str, timeout: float = 12.0) -> bool:
     """Poll health endpoint until server is ready or timeout expires."""
     start = time.time()
+    time.sleep(0.3)
     while time.time() - start < timeout:
         try:
-            r = requests.get(f"{url}/health", timeout=1.0)
+            r = requests.get(f"{url}/health", timeout=2.5)
             if r.status_code == 200:
                 return True
         except Exception:
-            time.sleep(0.15)
+            pass
+        time.sleep(0.2)
     return False
 
 
@@ -67,7 +69,7 @@ def live_test_server():
         server_thread = threading.Thread(target=server.run, daemon=True)
         server_thread.start()
 
-        ready = wait_for_server_ready(LIVE_SERVER_URL, timeout=8.0)
+        ready = wait_for_server_ready(LIVE_SERVER_URL, timeout=12.0)
         if not ready:
             if server:
                 server.should_exit = True
@@ -77,6 +79,8 @@ def live_test_server():
 
     if server is not None:
         server.should_exit = True
+        if server_thread is not None and server_thread.is_alive():
+            server_thread.join(timeout=3.0)
 
 
 @pytest.fixture(autouse=True)

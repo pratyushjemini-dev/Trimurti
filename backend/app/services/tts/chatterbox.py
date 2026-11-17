@@ -41,7 +41,7 @@ class ChatterboxTTSProvider(BaseTTSProvider):
         return "chatterbox"
 
     def _check_environment(self) -> None:
-        """Inspect environment for Python version and dependency installation."""
+        """Inspect environment for Python version and dependency installation without heavy eager imports."""
         is_cloud = (
             settings.is_cloud
             or getattr(settings, "NARAD_RUNTIME_MODE", "hybrid").lower() == "cloud"
@@ -57,16 +57,12 @@ class ChatterboxTTSProvider(BaseTTSProvider):
             )
             return
 
-        try:
-            import torch
-            import torchaudio
-        except ImportError:
+        import importlib.util
+        if not importlib.util.find_spec("torch") or not importlib.util.find_spec("torchaudio"):
             self._load_error = "PyTorch or Torchaudio not installed."
             return
 
-        try:
-            import chatterbox
-        except ImportError:
+        if not importlib.util.find_spec("chatterbox"):
             self._load_error = "chatterbox-tts package is not installed."
             return
 
@@ -84,14 +80,22 @@ class ChatterboxTTSProvider(BaseTTSProvider):
         if self.target_device and self.target_device != "auto":
             return self.target_device
 
-        try:
+        # If torch is already imported, check device directly.
+        # Otherwise, check Apple Silicon architecture without importing heavy PyTorch C extensions.
+        if "torch" in sys.modules:
             import torch
-            if torch.backends.mps.is_available() and torch.backends.mps.is_built():
+            try:
+                if torch.backends.mps.is_available() and torch.backends.mps.is_built():
+                    return "mps"
+                elif torch.cuda.is_available():
+                    return "cuda"
+            except Exception:
+                pass
+        elif sys.platform == "darwin":
+            import platform
+            if "arm" in platform.machine().lower():
                 return "mps"
-            elif torch.cuda.is_available():
-                return "cuda"
-        except Exception:
-            pass
+
         return "cpu"
 
     def is_available(self) -> bool:

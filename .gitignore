@@ -51,10 +51,13 @@ env/
 *.db-journal
 *.db-wal
 *.db-shm
+*.bak
+*.bak*
 data/
 backend/data/
 
 # Node / Frontend
+backend/package-lock.json
 node_modules/
 dist/
 dist-ssr/
