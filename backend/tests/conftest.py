@@ -6,6 +6,7 @@ Provides:
   - Clean test isolation.
 """
 
+import os
 import socket
 import threading
 import time
@@ -54,6 +55,10 @@ def live_test_server():
     Otherwise, starts an in-process Uvicorn server in a daemon thread,
     verifies readiness, and cleanly tears down on session completion.
     """
+    if os.environ.get("SKIP_LIVE_SERVER") == "1":
+        yield LIVE_SERVER_URL
+        return
+
     server = None
     server_thread = None
 

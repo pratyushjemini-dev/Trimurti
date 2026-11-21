@@ -100,3 +100,14 @@ Desktop.ini
 *.swp
 *.swo
 vendor/
+
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pem
+*.key
+.DS_Store

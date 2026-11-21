@@ -3,10 +3,14 @@ NARAD FastAPI Main Application Entrypoint — Phase 2.5 Production Cloud & Local
 Prepares NARAD for standalone cloud deployment while fully preserving local Mac features.
 """
 
+import asyncio
+import os
 import uuid
-from fastapi import FastAPI, Request, Response, status
+from pathlib import Path
+from fastapi import FastAPI, Request, Response, status, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from typing import Dict, Any
@@ -15,6 +19,7 @@ from app.core.config import settings
 from app.db.database import init_db, check_db_readiness, get_db_dialect
 from app.core.security import SecurityMiddleware, global_exception_handler
 from app.core.logging_config import StructuredLoggingMiddleware
+from app.services.scheduler import scheduler_service
 from app.api.routes import (
     health,
     chats,
@@ -31,15 +36,42 @@ from app.api.routes import (
     tasks,
     events,
     backup,
+    trimurti,
+    scheduler,
 )
 from app.api.v1 import v1_router
+
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIST_DIR = (BACKEND_DIR.parent / "frontend" / "dist").resolve()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize database schema and perform migrations
     init_db()
-    yield
+    # Start persistent background scheduler (Vishnu Layer)
+    scheduler_service.start()
+    poll_stop_event = asyncio.Event()
+
+    async def _scheduler_poll_loop():
+        while not poll_stop_event.is_set():
+            try:
+                await scheduler_service.poll_due_tasks()
+            except Exception as e:
+                pass
+            try:
+                await asyncio.wait_for(poll_stop_event.wait(), timeout=scheduler_service.poll_interval)
+            except asyncio.TimeoutError:
+                pass
+
+    poll_task = asyncio.create_task(_scheduler_poll_loop())
+    try:
+        yield
+    finally:
+        poll_stop_event.set()
+        poll_task.cancel()
+        scheduler_service.stop()
 
 
 app = FastAPI(
@@ -105,12 +137,14 @@ app.include_router(memory.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
 app.include_router(backup.router, prefix="/api")
+app.include_router(trimurti.router, prefix="/api")
+app.include_router(scheduler.router, prefix="/api")
 
 # 5. Register Mobile-Facing Version 1 API
 app.include_router(v1_router, prefix="/api/v1")
 
 
-# 5. Cloud Platform Health, Readiness, and Version Probes
+# 6. Cloud Platform Health, Readiness, and Version Probes
 @app.get("/health", tags=["Cloud Probe"])
 def root_health():
     """Root health probe for cloud platform load balancers (Render, Fly.io, Railway, Kubernetes)."""
@@ -155,23 +189,50 @@ def version_probe():
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "phase": "2.5 Production Backend",
+        "phase": "4.0 TRIMURTI Personal AI OS",
         "environment": settings.APP_ENV,
         "runtime_mode": settings.NARAD_RUNTIME_MODE,
         "database_dialect": get_db_dialect(),
     }
 
 
-@app.get("/")
-def root():
-    return {
-        "name": settings.APP_NAME,
-        "version": settings.APP_VERSION,
-        "status": "online",
-        "runtime_mode": settings.NARAD_RUNTIME_MODE,
-        "documentation": "/docs",
-        "health": "/health",
-        "ready": "/ready",
-        "version_info": "/version",
-        "truth": "/api/runtime/truth",
-    }
+# 7. Production Frontend Command Center & PWA Serving
+if FRONTEND_DIST_DIR.is_dir():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend_assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_frontend_spa(full_path: str):
+        # Exclude reserved API, docs, and probe paths
+        if (
+            full_path.startswith("api")
+            or full_path.startswith("docs")
+            or full_path.startswith("redoc")
+            or full_path in ("health", "ready", "version", "openapi.json")
+        ):
+            raise HTTPException(status_code=404, detail="Endpoint not found")
+
+        target_file = FRONTEND_DIST_DIR / full_path
+        if target_file.is_file():
+            return FileResponse(target_file)
+
+        index_file = FRONTEND_DIST_DIR / "index.html"
+        if index_file.is_file():
+            return FileResponse(index_file)
+
+        raise HTTPException(status_code=404, detail="Frontend file not found")
+else:
+    @app.get("/")
+    def root():
+        return {
+            "name": settings.APP_NAME,
+            "version": settings.APP_VERSION,
+            "status": "online",
+            "role": "CENTRAL_BRAIN" if platform.system() == "Windows" else "CONTROLLER_NODE",
+            "documentation": "/docs",
+            "health": "/health",
+            "ready": "/ready",
+            "trimurti": "/api/trimurti/status",
+        }
+

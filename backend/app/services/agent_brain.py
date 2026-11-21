@@ -33,6 +33,7 @@ from app.services.planner import task_planner, TaskPlan, PlanStep
 from app.services.runtime_truth import runtime_truth_service
 from app.services.smriti import smriti_service
 from app.services.tool_orchestrator import tool_orchestrator, FailureCategory
+from app.services.loop_guard import loop_guard
 
 logger = logging.getLogger("narad.agent_brain")
 
@@ -438,6 +439,7 @@ class AgentBrain:
         self._active_tasks[task_id] = task_state
 
         # 4. Sequential Step Execution Loop
+        loop_guard.reset()
         overall_success = True
         accumulated_results: List[Dict[str, Any]] = []
         failure_msg = None
@@ -451,6 +453,22 @@ class AgentBrain:
 
             task_state.current_step_index = idx
             step.status = "executing"
+
+            # Check LoopGuard for repetitive or cycling calls
+            guard_verdict = loop_guard.check(step.tool_name, step.tool_args)
+            if guard_verdict.blocked:
+                step.status = "failed"
+                overall_success = False
+                failure_msg = guard_verdict.reason
+                accumulated_results.append({
+                    "step_id": step.step_id,
+                    "title": step.title,
+                    "tool": step.tool_name,
+                    "status": "failed",
+                    "error": failure_msg,
+                    "details": {"loop_blocked": True, "reason": failure_msg}
+                })
+                break
 
             # Execute Step via Tool Orchestrator (Delegation without direct tool execution)
             step_res = await tool_orchestrator.execute_tool(

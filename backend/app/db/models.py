@@ -368,3 +368,69 @@ class NodeActionRecord(Base):
         }
 
 
+class PersistentScheduledTask(Base):
+    """Persistent background tasks and schedules (Vishnu continuity layer)."""
+    __tablename__ = "persistent_scheduled_tasks"
+
+    id = Column(String(64), primary_key=True)
+    name = Column(String(255), nullable=False)
+    prompt = Column(Text, nullable=False)
+    schedule_type = Column(String(32), nullable=False)  # "cron", "interval", "once"
+    schedule_value = Column(String(128), nullable=False)  # cron string, seconds integer, or ISO timestamp
+    status = Column(String(32), nullable=False, default="ACTIVE")  # ACTIVE, PAUSED, COMPLETED, FAILED
+    next_run = Column(DateTime, nullable=True)
+    last_run = Column(DateTime, nullable=True)
+    run_count = Column(Integer, nullable=False, default=0)
+    metadata_json = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    def to_dict(self):
+        meta = {}
+        if self.metadata_json:
+            try:
+                meta = json.loads(self.metadata_json)
+            except Exception:
+                meta = {}
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "prompt": self.prompt,
+            "schedule_type": self.schedule_type,
+            "schedule_value": self.schedule_value,
+            "status": self.status,
+            "next_run": _format_utc_iso(self.next_run),
+            "last_run": _format_utc_iso(self.last_run),
+            "run_count": self.run_count,
+            "metadata": meta,
+            "created_at": _format_utc_iso(self.created_at),
+            "updated_at": _format_utc_iso(self.updated_at),
+        }
+
+
+class PersistentTaskRunLog(Base):
+    """Audit log for completed or failed scheduled task executions."""
+    __tablename__ = "persistent_task_run_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(String(64), ForeignKey("persistent_scheduled_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    started_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    finished_at = Column(DateTime, nullable=True)
+    status = Column(String(32), nullable=False, default="RUNNING")  # SUCCESS, FAILED, RUNNING
+    result_summary = Column(Text, nullable=True)
+    error = Column(Text, nullable=True)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "task_id": self.task_id,
+            "started_at": _format_utc_iso(self.started_at),
+            "finished_at": _format_utc_iso(self.finished_at),
+            "status": self.status,
+            "result_summary": self.result_summary,
+            "error": self.error,
+        }
+
+
+

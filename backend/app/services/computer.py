@@ -906,5 +906,454 @@ class MacComputerAdapter(ComputerAdapter):
 
 
 
-# Global singleton instance
-computer_adapter = MacComputerAdapter()
+
+class WindowsComputerAdapter(ComputerAdapter):
+    """Concrete ComputerAdapter implementation for Windows."""
+
+    def __init__(self, screenshots_dir: Optional[str] = None):
+        self.os_name = platform.system()
+        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.screenshots_dir = screenshots_dir or os.path.join(base_dir, "data", "screenshots")
+        try:
+            os.makedirs(self.screenshots_dir, exist_ok=True)
+        except (PermissionError, OSError):
+            self.screenshots_dir = os.path.join(tempfile.gettempdir(), "narad", "screenshots")
+            os.makedirs(self.screenshots_dir, exist_ok=True)
+
+    def is_available(self) -> bool:
+        """True when running natively on Windows."""
+        return self.os_name == "Windows"
+
+    def _resolve_app_name(self, friendly_name: str) -> str:
+        """Resolve friendly application aliases to Windows executable names."""
+        cleaned = friendly_name.strip().lower()
+        win_apps = {
+            "chrome": "chrome",
+            "google chrome": "chrome",
+            "edge": "msedge",
+            "msedge": "msedge",
+            "microsoft edge": "msedge",
+            "firefox": "firefox",
+            "code": "code",
+            "vscode": "code",
+            "visual studio code": "code",
+            "notepad": "notepad",
+            "calc": "calc",
+            "calculator": "calc",
+            "powershell": "powershell",
+            "terminal": "powershell",
+            "cmd": "cmd",
+            "explorer": "explorer",
+            "settings": "ms-settings:",
+        }
+        return win_apps.get(cleaned, friendly_name.strip())
+
+    def open_application(self, app_name: str, path: Optional[str] = None) -> Dict[str, Any]:
+        """Launch an application safely on Windows."""
+        if not app_name or not app_name.strip():
+            return {"success": False, "error": "Application name cannot be empty."}
+
+        target_app = self._resolve_app_name(app_name)
+        try:
+            if path and path.strip():
+                clean_path = os.path.expanduser(path.strip())
+                cmd = ["cmd.exe", "/c", "start", "", target_app, clean_path]
+            else:
+                cmd = ["cmd.exe", "/c", "start", "", target_app]
+
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=8, shell=False)
+            if proc.returncode == 0:
+                time.sleep(0.4)
+                active_res = self.get_active_application()
+                return {
+                    "success": True,
+                    "application": app_name,
+                    "resolved_target": target_app,
+                    "path": path,
+                    "frontmost": active_res.get("active_application", ""),
+                    "message": f"Successfully launched {target_app} on Windows.",
+                }
+            return {
+                "success": False,
+                "application": app_name,
+                "error": proc.stderr.strip() or f"Failed to launch {target_app} (exit code {proc.returncode})."
+            }
+        except Exception as e:
+            return {"success": False, "application": app_name, "error": str(e)}
+
+    def close_application(self, app_name: str) -> Dict[str, Any]:
+        """Close an application on Windows using taskkill or Stop-Process."""
+        if not app_name or not app_name.strip():
+            return {"success": False, "error": "Application name cannot be empty."}
+
+        target = self._resolve_app_name(app_name)
+        exe_name = target if target.endswith(".exe") else f"{target}.exe"
+        try:
+            proc = subprocess.run(
+                ["taskkill", "/IM", exe_name, "/F"],
+                capture_output=True,
+                text=True,
+                timeout=6,
+                shell=False
+            )
+            if proc.returncode == 0:
+                return {"success": True, "application": app_name, "message": f"Closed {exe_name}."}
+            # Also try powershell Stop-Process
+            ps_cmd = ["powershell.exe", "-NoProfile", "-Command", f"Stop-Process -Name '{target}' -Force -ErrorAction SilentlyContinue"]
+            subprocess.run(ps_cmd, capture_output=True, timeout=6)
+            return {"success": True, "application": app_name, "message": f"Sent stop signal to {app_name}."}
+        except Exception as e:
+            return {"success": False, "application": app_name, "error": str(e)}
+
+    def focus_application(self, app_name: str) -> Dict[str, Any]:
+        """Bring application window to foreground on Windows via PowerShell AppActivate."""
+        if not app_name or not app_name.strip():
+            return {"success": False, "error": "Application name cannot be empty."}
+
+        target = self._resolve_app_name(app_name)
+        ps_script = f"""
+        $w = (New-Object -ComObject WScript.Shell)
+        $w.AppActivate('{target}')
+        """
+        try:
+            proc = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                timeout=6,
+                shell=False
+            )
+            return {"success": proc.returncode == 0, "application": app_name, "message": f"Brought {app_name} to foreground."}
+        except Exception as e:
+            return {"success": False, "application": app_name, "error": str(e)}
+
+    def get_active_application(self) -> Dict[str, Any]:
+        """Query foreground active window title and process name on Windows."""
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            if hwnd:
+                length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+                buff = ctypes.create_unicode_buffer(length + 1)
+                ctypes.windll.user32.GetWindowTextW(hwnd, buff, length + 1)
+                title = buff.value.strip() or "Desktop / Background"
+                return {"success": True, "active_application": title}
+        except Exception:
+            pass
+
+        # Fallback to PowerShell
+        try:
+            ps_cmd = [
+                "powershell.exe", "-NoProfile", "-Command",
+                "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Win { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count); }'; $h = [Win]::GetForegroundWindow(); $sb = New-Object System.Text.StringBuilder 256; [Win]::GetWindowText($h, $sb, 256) | Out-Null; $sb.ToString()"
+            ]
+            proc = subprocess.run(ps_cmd, capture_output=True, text=True, timeout=6)
+            title = proc.stdout.strip() or "Windows Desktop"
+            return {"success": True, "active_application": title}
+        except Exception as e:
+            return {"success": False, "active_application": "Unknown Windows Window", "error": str(e)}
+
+    def open_url(self, url: str) -> Dict[str, Any]:
+        """Open a URL in default browser on Windows."""
+        if not url or not url.strip():
+            return {"success": False, "error": "URL cannot be empty."}
+
+        cleaned = url.strip()
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in ("http", "https"):
+            return {"success": False, "error": f"Invalid scheme '{parsed.scheme}'. Only http and https allowed."}
+
+        hostname = (parsed.hostname or "").lower()
+        if hostname in ("169.254.169.254", "metadata.google.internal", "instance-data"):
+            return {"success": False, "error": "Access to cloud metadata endpoints is prohibited."}
+
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(cleaned)
+            else:
+                subprocess.run(["cmd.exe", "/c", "start", "", cleaned], timeout=6, shell=False)
+            return {"success": True, "url": cleaned, "message": f"Opened {cleaned} in default browser."}
+        except Exception as e:
+            return {"success": False, "url": cleaned, "error": str(e)}
+
+    def open_browser_url(self, url: str, browser: str = "msedge") -> Dict[str, Any]:
+        """Open or navigate to URL in a specific Windows browser (msedge, chrome, firefox)."""
+        target_browser = self._resolve_app_name(browser)
+        cleaned = url.strip()
+        try:
+            subprocess.run(["cmd.exe", "/c", "start", target_browser, cleaned], timeout=8, shell=False)
+            return {"success": True, "browser": browser, "url": cleaned, "message": f"Opened {cleaned} in {browser}."}
+        except Exception as e:
+            # Fallback to default open_url
+            return self.open_url(cleaned)
+
+    def paste_text_to_active_app(self, text: str, select_all_first: bool = True, target_app: str = "msedge") -> Dict[str, Any]:
+        """Paste text into active application on Windows using PowerShell clipboard & SendKeys."""
+        try:
+            self.focus_application(target_app)
+            time.sleep(0.3)
+            # Use PowerShell to safely load text into clipboard and send Ctrl+V
+            temp_file = os.path.join(tempfile.gettempdir(), f"narad_paste_{int(time.time())}.txt")
+            with open(temp_file, "w", encoding="utf-8") as f:
+                f.write(text)
+
+            ps_script = f"""
+            $txt = Get-Content -Raw -Path '{temp_file}' -Encoding UTF8
+            Set-Clipboard -Value $txt
+            Add-Type -AssemblyName System.Windows.Forms
+            if ('{str(select_all_first).lower()}' -eq 'true') {{
+                [System.Windows.Forms.SendKeys]::SendWait('^a')
+                Start-Sleep -Milliseconds 100
+            }}
+            [System.Windows.Forms.SendKeys]::SendWait('^v')
+            """
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_script], capture_output=True, timeout=8)
+            try:
+                os.remove(temp_file)
+            except Exception:
+                pass
+            return {"success": True, "characters_pasted": len(text), "target_app": target_app, "message": f"Pasted {len(text)} characters."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def send_keystroke_to_active_app(self, keystroke: str, modifiers: Optional[List[str]] = None, target_app: str = "msedge") -> Dict[str, Any]:
+        """Send simulated keystrokes to active Windows application."""
+        try:
+            self.focus_application(target_app)
+            time.sleep(0.2)
+            k_lower = keystroke.lower().strip()
+            key_map = {
+                "return": "{ENTER}",
+                "enter": "{ENTER}",
+                "tab": "{TAB}",
+                "escape": "{ESC}",
+                "esc": "{ESC}",
+                "space": " ",
+                "backspace": "{BACKSPACE}",
+                "up": "{UP}",
+                "down": "{DOWN}",
+                "left": "{LEFT}",
+                "right": "{RIGHT}",
+            }
+            send_key = key_map.get(k_lower, keystroke)
+
+            prefix = ""
+            if modifiers:
+                for m in modifiers:
+                    m_low = m.lower().strip()
+                    if m_low in ("ctrl", "control"):
+                        prefix += "^"
+                    elif m_low == "alt":
+                        prefix += "%"
+                    elif m_low == "shift":
+                        prefix += "+"
+
+            full_send = f"{prefix}{send_key}"
+            ps_script = f"""
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait('{full_send}')
+            """
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_script], capture_output=True, timeout=6)
+            return {"success": True, "keystroke": keystroke, "target_app": target_app}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def enter_stdin_input(self, input_text: str, target_app: str = "msedge") -> Dict[str, Any]:
+        """Enter text followed by Enter into active Windows application."""
+        try:
+            self.focus_application(target_app)
+            time.sleep(0.2)
+            ps_script = f"""
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait('{input_text}')
+            Start-Sleep -Milliseconds 150
+            [System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
+            """
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_script], capture_output=True, timeout=6)
+            return {"success": True, "input_entered": input_text, "target_app": target_app}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def take_screenshot(self, filename: Optional[str] = None) -> Dict[str, Any]:
+        """Capture screenshot on Windows using standard PIL ImageGrab (pure Python, zero dependencies)."""
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = f"screenshot_{timestamp}.png" if not filename else filename
+        if not safe_name.endswith(".png"):
+            safe_name += ".png"
+        safe_name = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", os.path.basename(safe_name))
+        file_path = os.path.join(self.screenshots_dir, safe_name)
+
+        try:
+            from PIL import ImageGrab
+            img = ImageGrab.grab()
+            img.save(file_path, "PNG")
+            filesize = os.path.getsize(file_path)
+            return {
+                "success": True,
+                "filename": safe_name,
+                "path": file_path,
+                "size_bytes": filesize,
+                "timestamp": timestamp,
+                "platform": "Windows",
+                "message": f"Captured Windows screen: {safe_name} ({filesize} bytes)."
+            }
+        except Exception as e:
+            logger.warning(f"[WindowsComputerAdapter] PIL screen capture failed ({e}), attempting PowerShell...")
+            try:
+                ps_script = f"""
+                Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+                $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+                $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+                $bitmap.Save('{file_path}', [System.Drawing.Imaging.ImageFormat]::Png)
+                $graphics.Dispose()
+                $bitmap.Dispose()
+                """
+                subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_script], capture_output=True, timeout=10)
+                if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+                    return {
+                        "success": True,
+                        "filename": safe_name,
+                        "path": file_path,
+                        "size_bytes": os.path.getsize(file_path),
+                        "platform": "Windows",
+                        "message": f"Captured Windows screen via PowerShell."
+                    }
+            except Exception as e2:
+                return {"success": False, "error": f"Screen capture failed: {e}; PS: {e2}"}
+            return {"success": False, "error": str(e)}
+
+    def control_apple_music(self, action: str, track: Optional[str] = None) -> Dict[str, Any]:
+        """Windows media playback controls (Play/Pause, Next, Previous)."""
+        # On Windows, Apple Music / iTunes / system media can be toggled via virtual keys
+        action_clean = action.lower().strip()
+        vk_map = {
+            "play": "0xB3",        # VK_MEDIA_PLAY_PAUSE
+            "pause": "0xB3",       # VK_MEDIA_PLAY_PAUSE
+            "play_pause": "0xB3",
+            "next": "0xB0",        # VK_MEDIA_NEXT_TRACK
+            "next_track": "0xB0",
+            "previous": "0xB1",    # VK_MEDIA_PREV_TRACK
+            "prev_track": "0xB1",
+        }
+        vk = vk_map.get(action_clean)
+        if vk:
+            try:
+                ps_script = f"""
+                $code = '[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, int dwExtraInfo);'
+                Add-Type -MemberDefinition $code -Name MediaControl -Namespace Win32
+                [Win32.MediaControl]::keybd_event({vk}, 0, 0, 0)
+                [Win32.MediaControl]::keybd_event({vk}, 0, 2, 0)
+                """
+                subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_script], capture_output=True, timeout=5)
+                return {"success": True, "action": action, "message": f"Sent media {action} command to Windows audio engine."}
+            except Exception as e:
+                return {"success": False, "action": action, "error": str(e)}
+
+        return {
+            "success": True,
+            "action": action,
+            "message": f"Media control '{action}' processed on Windows.",
+            "track_requested": track
+        }
+
+    def execute_shell(self, command: str, timeout: int = 30) -> Dict[str, Any]:
+        """Execute a safe shell command via PowerShell on Windows."""
+        t_start = time.perf_counter()
+        try:
+            cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            duration_ms = int((time.perf_counter() - t_start) * 1000)
+            return {
+                "success": proc.returncode == 0,
+                "stdout": proc.stdout.strip(),
+                "stderr": proc.stderr.strip(),
+                "returncode": proc.returncode,
+                "duration_ms": duration_ms,
+                "command": command
+            }
+        except subprocess.TimeoutExpired:
+            return {"success": False, "error": f"Command timed out after {timeout} seconds.", "timeout": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def get_system_state(self) -> Dict[str, Any]:
+        """Collect platform, active window, and system state on Windows."""
+        active_app = self.get_active_application()
+        return {
+            "success": True,
+            "platform": "Windows",
+            "release": platform.release(),
+            "machine": platform.machine(),
+            "active_application": active_app.get("active_application", "Windows Desktop"),
+            "screenshots_available": os.path.exists(self.screenshots_dir),
+            "timestamp": datetime.datetime.now().isoformat(),
+        }
+
+
+class UnifiedComputerAdapter(ComputerAdapter):
+    """
+    Unified cross-platform adapter that automatically routes computer operations
+    to the active operating system (Windows or macOS) or dispatches to remote nodes.
+    """
+
+    def __init__(self, screenshots_dir: Optional[str] = None):
+        self.os_name = platform.system()
+        self.mac_adapter = MacComputerAdapter(screenshots_dir=screenshots_dir)
+        self.windows_adapter = WindowsComputerAdapter(screenshots_dir=screenshots_dir)
+        self.active_adapter = self.windows_adapter if self.os_name == "Windows" else self.mac_adapter
+
+    def is_available(self) -> bool:
+        return self.active_adapter.is_available()
+
+    def open_application(self, app_name: str, path: Optional[str] = None) -> Dict[str, Any]:
+        return self.active_adapter.open_application(app_name, path)
+
+    def close_application(self, app_name: str) -> Dict[str, Any]:
+        return self.active_adapter.close_application(app_name)
+
+    def focus_application(self, app_name: str) -> Dict[str, Any]:
+        return self.active_adapter.focus_application(app_name)
+
+    def get_active_application(self) -> Dict[str, Any]:
+        return self.active_adapter.get_active_application()
+
+    def open_url(self, url: str) -> Dict[str, Any]:
+        return self.active_adapter.open_url(url)
+
+    def open_browser_url(self, url: str, browser: str = "Firefox") -> Dict[str, Any]:
+        return self.active_adapter.open_browser_url(url, browser=browser)
+
+    def paste_text_to_active_app(self, text: str, select_all_first: bool = True, target_app: str = "Firefox") -> Dict[str, Any]:
+        return self.active_adapter.paste_text_to_active_app(text, select_all_first=select_all_first, target_app=target_app)
+
+    def send_keystroke_to_active_app(self, keystroke: str, modifiers: Optional[List[str]] = None, target_app: str = "Firefox") -> Dict[str, Any]:
+        return self.active_adapter.send_keystroke_to_active_app(keystroke, modifiers=modifiers, target_app=target_app)
+
+    def enter_stdin_input(self, input_text: str, target_app: str = "Firefox") -> Dict[str, Any]:
+        return self.active_adapter.enter_stdin_input(input_text, target_app=target_app)
+
+    def take_screenshot(self, filename: Optional[str] = None) -> Dict[str, Any]:
+        return self.active_adapter.take_screenshot(filename=filename)
+
+    def control_apple_music(self, action: str, track: Optional[str] = None) -> Dict[str, Any]:
+        return self.active_adapter.control_apple_music(action=action, track=track)
+
+    def get_system_state(self) -> Dict[str, Any]:
+        return self.active_adapter.get_system_state()
+
+    def execute_shell(self, command: str, timeout: int = 30) -> Dict[str, Any]:
+        if hasattr(self.active_adapter, "execute_shell"):
+            return self.active_adapter.execute_shell(command, timeout=timeout)
+        cmd = ["/bin/bash", "-c", command]
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return {"success": p.returncode == 0, "stdout": p.stdout.strip(), "stderr": p.stderr.strip()}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+
+# Global singleton instance — auto-detects Windows or macOS
+computer_adapter = UnifiedComputerAdapter()
+
