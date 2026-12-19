@@ -402,3 +402,24 @@
   border-radius: 50%;
   filter: blur(3px);
 }
+
+/* Accessibility + portrait layout (anti-slop: human / layoutmobile) */
+html, body, #root { max-width: 100%; overflow-x: hidden; }
+:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; border-radius: 4px; }
+@media (pointer: coarse) {
+  button, [role="button"], a { min-height: 44px; min-width: 44px; }
+  input, textarea, select { font-size: 16px; } /* prevents iOS focus zoom */
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* 9:16 portrait / narrow screens: single column, drawers, reachable composer */
+@media (max-width: 767px) {
+  .message-content pre { max-width: calc(100vw - 3rem); }
+  .message-content img, .message-content table { max-width: 100%; height: auto; }
+}

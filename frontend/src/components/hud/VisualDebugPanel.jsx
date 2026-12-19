@@ -75,6 +75,7 @@ export default function VisualDebugPanel({ agentTelemetry = {} }) {
                 }}
                 className="hover:text-cyan-400 flex items-center gap-1 cursor-pointer transition-colors"
                 title="Reload screenshot preview"
+                aria-label="Reload screenshot preview"
               >
                 <RefreshCw size={10} className={isRefreshing ? "animate-spin" : ""} />
                 Refresh

@@ -24,6 +24,25 @@ for env_path in env_sources:
         if not loaded_file:
             loaded_file = env_path
 
+def _sanitize_no_proxy() -> None:
+    # httpx rejects IPv6 entries (e.g. "::1", "[::1]") in NO_PROXY and
+    # crashes client construction. Drop them; hostname/IPv4 entries remain.
+    # defensively so a malformed proxy env cannot break every provider call.
+    for var in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(var)
+        if not raw:
+            continue
+        fixed = []
+        for entry in raw.split(","):
+            e = entry.strip()
+            if e.count(":") >= 2:
+                continue  # httpx cannot parse IPv6 NO_PROXY entries; drop them
+            if e:
+                fixed.append(e)
+        os.environ[var] = ",".join(fixed)
+
+_sanitize_no_proxy()
+
 class Settings(BaseSettings):
     APP_NAME: str = "NARAD"
     APP_VERSION: str = "3.2.0"
@@ -87,9 +106,24 @@ class Settings(BaseSettings):
     NARAD_DEFAULT_PROVIDER: str = "groq"
     NARAD_DEFAULT_MODEL: str = "openai/gpt-oss-120b"
 
-    # Additional Connector Slots & OpenAI-Compatible Gateway Mesh
-    ANTHROPIC_API_KEY: str = ""
+    # OpenAI + Anthropic (real providers; empty key = honestly unconfigured)
     OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_TIMEOUT_SECONDS: float = 60.0
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com/v1"
+    ANTHROPIC_TIMEOUT_SECONDS: float = 60.0
+    PROVIDER_TIMEOUT_SECONDS: float = 60.0
+
+    # Subsystem enable flags (disable heavy subsystems on low-resource hosts)
+    SUBSYSTEM_VOICE_ENABLED: bool = True
+    SUBSYSTEM_VISION_ENABLED: bool = True
+    SUBSYSTEM_SCHEDULER_ENABLED: bool = True
+    SUBSYSTEM_LOCAL_AI_ENABLED: bool = True
+
+    # OpenAI-Compatible Gateway Mesh
     OPENAI_COMPATIBLE_BASE_URL: str = ""
     OPENAI_COMPATIBLE_API_KEY: str = ""
     OPENAI_COMPATIBLE_MODEL: str = ""

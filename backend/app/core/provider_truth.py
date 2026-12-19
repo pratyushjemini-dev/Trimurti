@@ -30,10 +30,10 @@ EXECUTION_LOCAL_ONLY = "LOCAL_ONLY"
 EXECUTION_CLOUD_ONLY = "CLOUD_ONLY"
 
 # Known Cloud Providers (CANNOT be local under any circumstances)
-CLOUD_PROVIDERS = {"groq", "nvidia", "gemini", "openrouter"}
+CLOUD_PROVIDERS = {"groq", "nvidia", "gemini", "openrouter", "openai", "anthropic", "claude"}
 
 # Known Local Providers (Run locally on-device)
-LOCAL_PROVIDERS = {"ollama", "huggingface", "task-engine", "manthan", "micro-tasks", "deterministic-engine", "mock-narad"}
+LOCAL_PROVIDERS = {"ollama", "huggingface", "task-engine", "manthan", "micro-tasks", "deterministic-engine"}
 
 # Known local inference provider IDs (subset used for LOCAL_ONLY constraint)
 LOCAL_INFERENCE_PROVIDERS = {"ollama", "huggingface"}
@@ -50,7 +50,9 @@ PROVIDER_ENDPOINTS = {
     "manthan": "local://computer-agent-v8.1",
     "micro-tasks": "local://deterministic-engine",
     "deterministic-engine": "local://deterministic-engine",
-    "mock-narad": "local://mock-narad",
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com/v1",
+    "claude": "https://api.anthropic.com/v1",
 }
 
 # ============================================================================
@@ -89,6 +91,9 @@ _CLOUD_ONLY_PHRASES: List[str] = [
     "use nvidia",
     "use gemini",
     "use openrouter",
+    "use openai",
+    "use anthropic",
+    "use claude",
 ]
 
 
@@ -276,6 +281,12 @@ def generate_why_this_choice(
             f"Selected remote cloud gateway '{pid}' ({model_name}) via OpenRouter API "
             f"for multi-model access and resilient routing."
         )
+    elif pid == "openai":
+        return (f"Selected remote cloud provider 'openai' ({model_name}) via OpenAI API "
+                f"for {task_category} synthesis.")
+    elif pid in ("anthropic", "claude"):
+        return (f"Selected remote cloud provider 'anthropic' ({model_name}) via Anthropic "
+                f"Messages API for {task_category} synthesis.")
     elif pid == "huggingface":
         return (
             f"Selected on-device local provider 'huggingface' ({model_name}) "

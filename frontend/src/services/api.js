@@ -13,10 +13,20 @@ export const api = {
         system: 'NARAD',
         version: '0.1.0',
         database: 'disconnected',
-        active_provider: 'groq',
-        active_model: 'openai/gpt-oss-120b',
+        active_provider: 'unknown',
+        active_model: 'unknown',
         is_configured: false
       };
+    }
+  },
+
+  async getSubsystemsStatus() {
+    try {
+      const res = await fetch(`${BASE_URL}/subsystems/status`);
+      if (!res.ok) return null; // endpoint may not exist yet; caller falls back to runtime truth / health
+      return await res.json();
+    } catch {
+      return null;
     }
   },
 
@@ -614,13 +624,13 @@ export const api = {
     } catch (err) {
       console.warn('[Smriti API] Status fetch notice:', err);
       return {
-        enabled: true,
-        backend: 'sqlite',
-        persistent: true,
-        total_memories: 0,
-        active_memories: 0,
+        enabled: false,
+        backend: 'unknown',
+        persistent: false,
+        total_memories: null,
+        active_memories: null,
         categories: {},
-        subsystem_status: 'ONLINE'
+        subsystem_status: 'UNREACHABLE'
       };
     }
   },

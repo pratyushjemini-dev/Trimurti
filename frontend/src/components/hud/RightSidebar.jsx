@@ -43,7 +43,8 @@ export default function RightSidebar({
           <button
             onClick={onRefreshHealth}
             className="p-1.5 rounded-md text-narad-textDim hover:text-narad-cyan hover:bg-narad-card transition-all duration-200 cursor-pointer hover:rotate-180"
-            title="Refresh Telemetry"
+            title="Refresh telemetry"
+            aria-label="Refresh telemetry"
           >
             <RefreshCw size={13} />
           </button>

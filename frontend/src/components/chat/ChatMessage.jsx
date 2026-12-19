@@ -265,7 +265,7 @@ export default function ChatMessage({ message }) {
               ) : isMock ? (
                 <span className="text-[10px] text-narad-cyan/70 flex items-center gap-1">
                   <Sparkles size={11} />
-                  <span>SIMULATED // LOCAL</span>
+                  <span>NO PROVIDER // NOT A MODEL RESPONSE</span>
                 </span>
               ) : executionMode === 'LOCAL' ? (
                 <span

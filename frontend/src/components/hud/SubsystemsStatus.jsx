@@ -15,17 +15,20 @@ export default function SubsystemsStatus({
   const [sttStatus, setSttStatus] = useState(vaaniService.getSTTStatus());
   const [ttsEngines, setTtsEngines] = useState(vaaniService.getTTSEngines());
   const [localAIStatus, setLocalAIStatus] = useState(null);
+  const [reportedSubs, setReportedSubs] = useState(null);
 
   useEffect(() => {
     let mounted = true;
     const fetchStatus = async () => {
       await vaaniService.refreshAllStatuses();
       const localAi = await naradApi.getLocalAIStatus();
+      const subs = await naradApi.getSubsystemsStatus(); // null if endpoint absent; runtimeTruth is the fallback
       if (mounted) {
         setTtsStatus(vaaniService.getTTSStatus());
         setSttStatus(vaaniService.getSTTStatus());
         setTtsEngines(vaaniService.getTTSEngines());
         if (localAi) setLocalAIStatus(localAi);
+        if (subs) setReportedSubs(subs.subsystems || subs);
       }
     };
     fetchStatus();
@@ -45,24 +48,32 @@ export default function SubsystemsStatus({
     };
   }, []);
 
-  const rawSubs = runtimeTruth?.subsystems || {};
-  const getSubStatus = (key, fallback = 'ONLINE') => rawSubs[key] || fallback;
+  const rawSubs = reportedSubs || runtimeTruth?.subsystems || {};
+  const getSubStatus = (key, fallback = 'UNKNOWN') => {
+    const v = rawSubs[key];
+    const s = typeof v === 'string' ? v : v?.status;
+    return s ? String(s).toUpperCase() : fallback;
+  };
 
   const subsystems = [
-    { name: 'NARAD Core', role: 'Conversational Coordinator', status: getSubStatus('core', 'ONLINE'), active: getSubStatus('core') === 'ONLINE', color: 'text-narad-saffron' },
-    { name: 'Task Engine', role: 'Multi-Step Execution', status: getSubStatus('task_engine', 'ONLINE'), active: getSubStatus('task_engine') === 'ONLINE', color: 'text-narad-cyan' },
-    { name: 'Trinetra', role: 'Screen Vision & Feedback', status: getSubStatus('trinetra', 'ONLINE'), active: getSubStatus('trinetra') === 'ONLINE', color: 'text-cyan-400' },
-    { name: 'Manthan', role: 'Planning & Observation', status: getSubStatus('manthan', 'ONLINE'), active: getSubStatus('manthan') === 'ONLINE', color: 'text-amber-400' },
-    { name: 'Kriya', role: 'Action & Computer Tools', status: getSubStatus('kriya', 'ONLINE'), active: getSubStatus('kriya') === 'ONLINE', color: 'text-amber-400' },
-    { name: 'Smriti', role: 'Persistent Memory', status: getSubStatus('smriti', 'ONLINE'), active: getSubStatus('smriti') === 'ONLINE', color: 'text-emerald-400' },
-    { name: 'Knowledge', role: 'Document Retrieval', status: getSubStatus('knowledge_base', 'ONLINE'), active: getSubStatus('knowledge_base') === 'ONLINE', color: 'text-emerald-400' },
-    { name: 'Vāṇī', role: 'Two-Way Voice Stack', status: getSubStatus('vani', 'ONLINE'), active: getSubStatus('vani') === 'ONLINE', color: 'text-narad-cyan' },
-    { name: 'Model Router', role: 'Dynamic Capability Routing', status: getSubStatus('model_router', 'ONLINE'), active: getSubStatus('model_router') === 'ONLINE', color: 'text-narad-gold' },
-    { name: 'Computer Agent', role: 'macOS Automation', status: getSubStatus('computer_agent', 'ONLINE'), active: getSubStatus('computer_agent') === 'ONLINE', color: 'text-blue-400' },
-    { name: 'STT', role: 'Speech to Text (Whisper)', status: getSubStatus('stt', 'ONLINE'), active: getSubStatus('stt') === 'ONLINE', color: 'text-cyan-300' },
-    { name: 'TTS', role: 'Voice Synthesis Engine', status: getSubStatus('tts', 'ONLINE'), active: getSubStatus('tts') === 'ONLINE', color: 'text-pink-400' },
-    { name: 'Ollama', role: 'Local Fast Inference', status: getSubStatus('ollama', 'UNAVAILABLE'), active: getSubStatus('ollama') === 'ONLINE', color: 'text-amber-300' },
-    { name: 'Vision', role: 'Multimodal Screen Reasoning', status: getSubStatus('vision', 'ONLINE'), active: getSubStatus('vision') === 'ONLINE', color: 'text-purple-400' },
+    { name: 'NARAD Core', role: 'Conversational Coordinator', status: getSubStatus('core'), active: getSubStatus('core') === 'ONLINE', color: 'text-narad-saffron' },
+    { name: 'Task Engine', role: 'Multi-Step Execution', status: getSubStatus('task_engine'), active: getSubStatus('task_engine') === 'ONLINE', color: 'text-narad-cyan' },
+    { name: 'Trinetra', role: 'Screen Vision & Feedback', status: getSubStatus('trinetra'), active: getSubStatus('trinetra') === 'ONLINE', color: 'text-cyan-400' },
+    { name: 'Manthan', role: 'Planning & Observation', status: getSubStatus('manthan'), active: getSubStatus('manthan') === 'ONLINE', color: 'text-amber-400' },
+    { name: 'Kriya', role: 'Action & Computer Tools', status: getSubStatus('kriya'), active: getSubStatus('kriya') === 'ONLINE', color: 'text-amber-400' },
+    { name: 'Smriti', role: 'Persistent Memory', status: getSubStatus('smriti'), active: getSubStatus('smriti') === 'ONLINE', color: 'text-emerald-400' },
+    { name: 'Knowledge', role: 'Document Retrieval', status: getSubStatus('knowledge_base'), active: getSubStatus('knowledge_base') === 'ONLINE', color: 'text-emerald-400' },
+    { name: 'Vāṇī', role: 'Two-Way Voice Stack', status: getSubStatus('vani'), active: getSubStatus('vani') === 'ONLINE', color: 'text-narad-cyan' },
+    { name: 'Model Router', role: 'Dynamic Capability Routing', status: getSubStatus('model_router'), active: getSubStatus('model_router') === 'ONLINE', color: 'text-narad-gold' },
+    { name: 'Computer Agent', role: 'macOS Automation', status: getSubStatus('computer_agent'), active: getSubStatus('computer_agent') === 'ONLINE', color: 'text-blue-400' },
+    { name: 'STT', role: 'Speech to Text (Whisper)', status: getSubStatus('stt'), active: getSubStatus('stt') === 'ONLINE', color: 'text-cyan-300' },
+    { name: 'TTS', role: 'Voice Synthesis Engine', status: getSubStatus('tts'), active: getSubStatus('tts') === 'ONLINE', color: 'text-pink-400' },
+    { name: 'Ollama', role: 'Local Fast Inference', status: getSubStatus('ollama'), active: getSubStatus('ollama') === 'ONLINE', color: 'text-amber-300' },
+    { name: 'Vision', role: 'Multimodal Screen Reasoning', status: getSubStatus('vision'), active: getSubStatus('vision') === 'ONLINE', color: 'text-purple-400' },
+    { name: 'Chetan', role: 'Proactive Tasks & Scheduling', status: getSubStatus('chetan'), active: getSubStatus('chetan') === 'ONLINE', color: 'text-teal-300' },
+    { name: 'Sutra', role: 'API, MCP & Plugins', status: getSubStatus('sutra'), active: getSubStatus('sutra') === 'ONLINE', color: 'text-indigo-300' },
+    { name: 'Kosha', role: 'Secure Personal Storage', status: getSubStatus('kosha'), active: getSubStatus('kosha') === 'ONLINE', color: 'text-lime-300' },
+    { name: 'Bhuvanadrishti', role: 'World & Environment', status: getSubStatus('bhuvanadrishti'), active: getSubStatus('bhuvanadrishti') === 'ONLINE', color: 'text-sky-300' },
   ];
 
   const agentState = agentTelemetry.state || 'IDLE';
@@ -76,7 +87,7 @@ export default function SubsystemsStatus({
   const ttsLatency = lastTelemetry?.tts_latency;
   const totalLatency = lastTelemetry?.total_latency;
   const detectedLang = lastTelemetry?.detected_language;
-  const activeDevice = lastTelemetry?.tts_device || lastTelemetry?.device || ttsStatus?.device || 'MPS';
+  const activeDevice = lastTelemetry?.tts_device || lastTelemetry?.device || ttsStatus?.device || 'UNKNOWN';
 
   return (
     <div className="hud-panel rounded-xl p-3.5 space-y-2.5 shadow-hud-subtle">
@@ -86,7 +97,7 @@ export default function SubsystemsStatus({
           Trimurti Subsystems
         </span>
         <span className="text-[9px] font-mono text-narad-gold font-bold tracking-wider">
-          {subsystems.filter(s => s.active).length} ONLINE
+          {subsystems.filter(s => s.active).length} REPORTED ONLINE
         </span>
       </div>
 
@@ -172,7 +183,7 @@ export default function SubsystemsStatus({
                 ? 'text-emerald-400'
                 : 'text-slate-400'
             }`}>
-              {voiceState === 'LISTENING' ? 'LISTENING' : voiceState === 'PROCESSING' ? 'PROCESSING' : sttStatus?.ready ? 'READY' : 'STANDBY'}
+              {voiceState === 'LISTENING' ? 'LISTENING' : voiceState === 'PROCESSING' ? 'PROCESSING' : sttStatus?.ready ? 'READY' : 'UNKNOWN'}
             </span>
           </div>
           <div className="flex items-center justify-between text-[9px]">
@@ -188,7 +199,7 @@ export default function SubsystemsStatus({
           <div className="flex items-center justify-between text-[9px] pb-1 border-b border-narad-border/20">
             <span className="text-narad-textDim font-bold">OUTPUT:</span>
             <span className="font-bold text-narad-saffron tracking-wider">
-              {lastTelemetry?.tts_engine ? lastTelemetry.tts_engine.toUpperCase() : (ttsStatus?.provider ? ttsStatus.provider.toUpperCase() : 'CHATTERBOX')}
+              {lastTelemetry?.tts_engine ? lastTelemetry.tts_engine.toUpperCase() : (ttsStatus?.provider ? ttsStatus.provider.toUpperCase() : 'UNKNOWN')}
             </span>
           </div>
 
@@ -197,12 +208,12 @@ export default function SubsystemsStatus({
             <div className="flex justify-between items-center">
               <span className="text-zinc-300 font-semibold">CHATTERBOX</span>
               <span className="text-emerald-400 font-bold">
-                {chatterbox?.model_loaded || ttsStatus?.model_loaded ? 'LOADED' : 'READY'}
+                {chatterbox?.model_loaded || ttsStatus?.model_loaded ? 'LOADED' : 'UNKNOWN'}
               </span>
             </div>
             <div className="flex justify-between text-narad-textDim">
-              <span>DEVICE: <strong className="text-cyan-300">{chatterbox?.device || ttsStatus?.device || 'MPS'}</strong></span>
-              <span>STATUS: <strong className="text-emerald-400">READY</strong></span>
+              <span>DEVICE: <strong className="text-cyan-300">{chatterbox?.device || ttsStatus?.device || 'UNKNOWN'}</strong></span>
+              <span>STATUS: <strong className="text-narad-textDim">{chatterbox?.status || ttsStatus?.status || 'UNKNOWN'}</strong></span>
             </div>
           </div>
 
@@ -211,17 +222,17 @@ export default function SubsystemsStatus({
             <div className="flex justify-between items-center">
               <span className="text-zinc-300 font-semibold">INDICVOICE (HINDI)</span>
               <span className="text-emerald-400 font-bold">
-                {indicvoice?.model_loaded ? 'LOADED' : 'READY'}
+                {indicvoice?.model_loaded ? 'LOADED' : 'UNKNOWN'}
               </span>
             </div>
             <div className="flex justify-between text-narad-textDim">
-              <span>DEVICE: <strong className="text-cyan-300">{indicvoice?.device || 'CPU'}</strong></span>
-              <span>STATUS: <strong className="text-emerald-400">READY</strong></span>
+              <span>DEVICE: <strong className="text-cyan-300">{indicvoice?.device || 'UNKNOWN'}</strong></span>
+              <span>STATUS: <strong className="text-narad-textDim">{indicvoice?.status || 'UNKNOWN'}</strong></span>
             </div>
           </div>
         </div>
 
-        {/* 3. Real Latency Telemetry (No fake values) */}
+        {/* Latency from the last completed interaction only */}
         {totalLatency !== undefined && totalLatency !== null && (
           <div className="p-2 rounded-md bg-black/40 border border-cyan-500/30 space-y-1 text-[9px]">
             <div className="flex items-center justify-between text-narad-cyan font-bold border-b border-narad-border/20 pb-0.5">
@@ -257,24 +268,24 @@ export default function SubsystemsStatus({
               LOCAL AI (HUGGING FACE)
             </span>
             <span className={`font-mono text-[8px] px-1 py-0.2 rounded ${localAIStatus?.llm?.is_loaded ? 'bg-emerald-500/20 text-emerald-400' : 'bg-purple-500/20 text-purple-300'}`}>
-              {localAIStatus?.llm?.status || 'STANDBY'}
+              {localAIStatus?.llm?.status || 'UNKNOWN'}
             </span>
           </div>
           <div className="space-y-0.5 text-[8.5px]">
             <div className="flex justify-between text-narad-textDim">
               <span>MODEL:</span>
               <span className="text-zinc-200 font-mono truncate max-w-[140px]">
-                {localAIStatus?.llm?.model?.split('/')[1] || 'SmolLM2-135M'}
+                {localAIStatus?.llm?.model?.split('/')[1] || 'UNKNOWN'}
               </span>
             </div>
             <div className="flex justify-between text-narad-textDim">
               <span>DEVICE:</span>
-              <span className="text-cyan-300 font-mono">{localAIStatus?.llm?.device || 'CPU'}</span>
+              <span className="text-cyan-300 font-mono">{localAIStatus?.llm?.device || 'UNKNOWN'}</span>
             </div>
             <div className="flex justify-between text-narad-textDim">
               <span>CACHE:</span>
               <span className="text-emerald-400 font-mono">
-                {localAIStatus?.llm?.cache_hit ? 'HIT' : 'READY'}
+                {localAIStatus?.llm?.cache_hit ? 'HIT' : 'UNKNOWN'}
               </span>
             </div>
             {localAIStatus?.llm?.load_time_ms > 0 && (
@@ -292,7 +303,7 @@ export default function SubsystemsStatus({
             <div className="flex justify-between text-narad-textDim pt-0.5 border-t border-purple-500/20">
               <span>EMBEDDINGS:</span>
               <span className="text-cyan-300 font-mono">
-                {localAIStatus?.embeddings?.provider_status?.device || 'MPS'} (all-MiniLM)
+                {localAIStatus?.embeddings?.provider_status?.device || 'UNKNOWN'}
               </span>
             </div>
           </div>

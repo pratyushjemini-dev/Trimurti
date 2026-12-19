@@ -44,8 +44,12 @@ SECRET_PATTERNS = [
     re.compile(r"gsk_[a-zA-Z0-9_-]{20,}", re.IGNORECASE),          # Groq
     re.compile(r"nvapi-[a-zA-Z0-9_-]{20,}", re.IGNORECASE),         # NVIDIA
     re.compile(r"AIzaSy[a-zA-Z0-9_-]{20,}", re.IGNORECASE),        # Gemini
+    re.compile(r"sk-ant-[a-zA-Z0-9_-]{20,}", re.IGNORECASE),       # Anthropic
     re.compile(r"sk-or-v1-[a-zA-Z0-9_-]{20,}", re.IGNORECASE),     # OpenRouter
+    re.compile(r"sk-proj-[a-zA-Z0-9_-]{20,}", re.IGNORECASE),      # OpenAI project keys
     re.compile(r"sk-[a-zA-Z0-9_-]{20,}", re.IGNORECASE),           # OpenAI
+    re.compile(r"(?i)(bearer\s+)[a-zA-Z0-9._-]{16,}"),            # Authorization: Bearer ...
+    re.compile(r"(?i)(x-api-key[\"':=\s]+)[a-zA-Z0-9._-]{16,}"),  # x-api-key header
 ]
 
 
@@ -55,7 +59,10 @@ def redact_sensitive_str(text: str) -> str:
         return text
     redacted = text
     for pat in SECRET_PATTERNS:
-        redacted = pat.sub("[REDACTED_API_KEY]", redacted)
+        if pat.groups:
+            redacted = pat.sub(r"\1[REDACTED_API_KEY]", redacted)
+        else:
+            redacted = pat.sub("[REDACTED_API_KEY]", redacted)
     return redacted
 
 

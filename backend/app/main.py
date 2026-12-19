@@ -5,6 +5,7 @@ Prepares NARAD for standalone cloud deployment while fully preserving local Mac 
 
 import asyncio
 import os
+import platform
 import uuid
 from pathlib import Path
 from fastapi import FastAPI, Request, Response, status, HTTPException
@@ -20,6 +21,7 @@ from app.db.database import init_db, check_db_readiness, get_db_dialect
 from app.core.security import SecurityMiddleware, global_exception_handler
 from app.core.logging_config import StructuredLoggingMiddleware
 from app.services.scheduler import scheduler_service
+from app.services.chetan import chetan, register_builtin_monitors
 from app.api.routes import (
     health,
     chats,
@@ -38,6 +40,7 @@ from app.api.routes import (
     backup,
     trimurti,
     scheduler,
+    subsystems,
 )
 from app.api.v1 import v1_router
 
@@ -50,8 +53,10 @@ FRONTEND_DIST_DIR = (BACKEND_DIR.parent / "frontend" / "dist").resolve()
 async def lifespan(app: FastAPI):
     # Initialize database schema and perform migrations
     init_db()
-    # Start persistent background scheduler (Vishnu Layer)
-    scheduler_service.start()
+    if getattr(settings, "SUBSYSTEM_SCHEDULER_ENABLED", True):
+        scheduler_service.start()
+        register_builtin_monitors()
+        chetan.start()
     poll_stop_event = asyncio.Event()
 
     async def _scheduler_poll_loop():
@@ -71,6 +76,7 @@ async def lifespan(app: FastAPI):
     finally:
         poll_stop_event.set()
         poll_task.cancel()
+        await chetan.stop()
         scheduler_service.stop()
 
 
@@ -113,12 +119,15 @@ app.add_middleware(StructuredLoggingMiddleware)
 app.add_middleware(SecurityMiddleware)
 
 # 3. CORS Configuration
+# Least-privilege CORS: explicit origins (never "*"), only the methods and
+# headers the frontend actually uses. allow_credentials stays True because
+# origins are an explicit allowlist, not a wildcard.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=[o for o in settings.CORS_ORIGINS if o != "*"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Narad-Key", "X-Node-Token", "X-Request-ID"],
 )
 
 # 4. Register Subsystem API Routers (Internal / Phase 2 HUD)
@@ -139,6 +148,7 @@ app.include_router(events.router, prefix="/api")
 app.include_router(backup.router, prefix="/api")
 app.include_router(trimurti.router, prefix="/api")
 app.include_router(scheduler.router, prefix="/api")
+app.include_router(subsystems.router, prefix="/api")
 
 # 5. Register Mobile-Facing Version 1 API
 app.include_router(v1_router, prefix="/api/v1")
@@ -197,6 +207,23 @@ def version_probe():
 
 
 # 7. Production Frontend Command Center & PWA Serving
+@app.get("/", include_in_schema=False)
+async def root_index():
+    index_file = FRONTEND_DIST_DIR / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
+    return {
+        "name": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+        "status": "online",
+        "role": "CENTRAL_BRAIN" if platform.system() == "Windows" else "CONTROLLER_NODE",
+        "documentation": "/docs",
+        "health": "/health",
+        "ready": "/ready",
+        "trimurti": "/api/trimurti/status",
+    }
+
+
 if FRONTEND_DIST_DIR.is_dir():
     assets_dir = FRONTEND_DIST_DIR / "assets"
     if assets_dir.is_dir():
@@ -213,8 +240,9 @@ if FRONTEND_DIST_DIR.is_dir():
         ):
             raise HTTPException(status_code=404, detail="Endpoint not found")
 
-        target_file = FRONTEND_DIST_DIR / full_path
-        if target_file.is_file():
+        # Path-traversal guard: resolved target must stay inside dist/
+        target_file = (FRONTEND_DIST_DIR / full_path).resolve()
+        if target_file.is_relative_to(FRONTEND_DIST_DIR) and target_file.is_file():
             return FileResponse(target_file)
 
         index_file = FRONTEND_DIST_DIR / "index.html"
@@ -222,17 +250,3 @@ if FRONTEND_DIST_DIR.is_dir():
             return FileResponse(index_file)
 
         raise HTTPException(status_code=404, detail="Frontend file not found")
-else:
-    @app.get("/")
-    def root():
-        return {
-            "name": settings.APP_NAME,
-            "version": settings.APP_VERSION,
-            "status": "online",
-            "role": "CENTRAL_BRAIN" if platform.system() == "Windows" else "CONTROLLER_NODE",
-            "documentation": "/docs",
-            "health": "/health",
-            "ready": "/ready",
-            "trimurti": "/api/trimurti/status",
-        }
-

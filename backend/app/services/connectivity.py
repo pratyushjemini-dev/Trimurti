@@ -80,7 +80,7 @@ class ConnectivityService:
             if not configured:
                 return "LOCAL"
 
-            cloud_providers = [p for p in configured if p.provider_id not in ("ollama", "huggingface", "mock-narad")]
+            cloud_providers = [p for p in configured if p.provider_id not in ("ollama", "huggingface")]
             if not cloud_providers:
                 return "LOCAL"
 

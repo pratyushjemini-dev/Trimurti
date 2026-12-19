@@ -494,11 +494,11 @@ export default function App() {
     }
   };
 
-  const activeModel = lastTelemetry?.model || healthData?.active_model || 'openai/gpt-oss-120b';
-  const activeProvider = lastTelemetry?.provider || healthData?.active_provider || 'groq';
+  const activeModel = lastTelemetry?.model || healthData?.active_model || 'unknown';
+  const activeProvider = lastTelemetry?.provider || healthData?.active_provider || 'unknown';
 
   return (
-    <div className="flex h-screen w-screen bg-narad-bg overflow-hidden text-narad-text select-none font-sans relative">
+    <div className="flex h-[100dvh] w-full max-w-full bg-narad-bg overflow-hidden text-narad-text select-none font-sans relative">
       {/* Mobile Backdrops */}
       {isLeftSidebarOpen && (
         <div

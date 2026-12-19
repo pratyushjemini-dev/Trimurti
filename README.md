@@ -29,7 +29,7 @@ NARAD serves as the central cognitive orchestration interface of TRIMURTI:
   - **NVIDIA NIM**: Enterprise open-source models (`meta/llama-3.3-70b-instruct`, `deepseek-r1`)
   - **Google Gemini**: Large-context and multimodal reasoning (`gemini-2.5-flash`)
   - **OpenRouter**: Universal gateway (`meta-llama/llama-3.3-70b-instruct`, `anthropic/claude-3.5-sonnet`)
-  - **NARAD Simulated Core**: Safe local deterministic failsafe
+  - **OpenAI / Anthropic**: Direct providers (Chat Completions / Messages API). No simulated fallback: with no provider configured, TRIMURTI returns an honest not-configured error.
 - **Theme**: JARVIS Technical HUD (Deep navy `#070b14`, cyan `#00f0ff`, amber `#f59e0b`, emerald `#10b981`, hairline borders, real-time telemetry readouts)
 
 ---
@@ -53,7 +53,7 @@ Deterministic, heuristic task classifier matching user directives to optimal mod
 - **Memory Separation**: Working dialogue history is strictly separated from persistent long-term Smṛti memories, preventing context bloat and hallucination.
 
 ### 3. Automated Failover Engine
-- **Transient Failover**: Automatically fails over on HTTP 429 (rate limits), timeouts, connection resets, and 5xx server errors across configured providers (e.g. `GROQ → NVIDIA → GEMINI → OPENROUTER → MOCK-NARAD`).
+- **Transient Failover**: Automatically fails over on HTTP 429 (rate limits), timeouts, connection resets, and 5xx server errors across configured providers (e.g. `GROQ → NVIDIA → GEMINI → OPENAI → ANTHROPIC → OPENROUTER → OLLAMA`).
 - **400 Bug Preservation**: Never masks or fails over on HTTP 400 Bad Request or schema validation errors. Surfaces client errors directly to expose integration bugs immediately.
 - **Health Matrix & Cooldowns**: Tracks provider latency, consecutive failures, and automatically sets cooldown periods for degraded providers.
 

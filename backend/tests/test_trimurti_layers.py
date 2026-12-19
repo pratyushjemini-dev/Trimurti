@@ -190,10 +190,10 @@ def test_scheduler_interval_calculation():
 
 def test_scheduler_once_calculation():
     now = datetime.now(timezone.utc)
-    target_time_str = "2026-12-01T10:00:00Z"
+    target_time_str = (now.replace(year=now.year + 1)).strftime("%Y-12-01T10:00:00Z")
     
     next_run = compute_next_run("once", target_time_str, now)
     assert next_run is not None
-    assert next_run.year == 2026
+    assert next_run.year == now.year + 1
     assert next_run.month == 12
     assert next_run.day == 1
