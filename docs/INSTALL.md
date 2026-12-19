@@ -35,10 +35,27 @@ local TTS/vision models are the memory-heavy parts.
 honestly as disabled/unavailable rather than pretending to run.
 
 ## Remote browser access
-Set a strong `NARAD_API_KEY` in `backend/.env` first, then
-`TRIMURTI_HOST=0.0.0.0 scripts/start.sh` (macOS/Linux) and reach it over a
-trusted LAN or VPN (e.g. Tailscale). Never expose it to the public internet
-without auth and TLS in front.
+Use the **built SPA served by the backend**, not the Vite dev server:
+
+```bash
+cd frontend && npm run build && cd ..
+# backend/.env must contain a strong NARAD_API_KEY (generate one:
+#   python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+cd backend && .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+The backend serves `frontend/dist` at `/` and the API under `/api`, both
+behind the `NARAD_API_KEY` bearer check. Put a reverse proxy with TLS
+(Caddy/nginx) or a VPN (e.g. Tailscale) in front; only then expose it beyond
+loopback.
+
+Warnings:
+- `vite --host` / `TRIMURTI_HOST=0.0.0.0 scripts/start.sh` is **not** a safe
+  remote path: the Vite `/api` proxy injects `NARAD_API_KEY` only for
+  loopback requests, so LAN browsers cannot authenticate — and if
+  `NARAD_API_KEY` is unset, the backend itself has no auth at all, so a
+  LAN-exposed instance is fully open to anyone on the network.
+- Never expose TRIMURTI to the public internet without `NARAD_API_KEY`
+  **and** TLS/VPN in front. It can run tools on the host.
 
 ## Optional cloud deployment
 See `docs/CLOUD_DEPLOYMENT.md` (Docker/Render, PostgreSQL, bearer auth).

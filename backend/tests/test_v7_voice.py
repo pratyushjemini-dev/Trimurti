@@ -158,15 +158,24 @@ def test_09_api_stt_status():
     assert resp.status_code == 200
     data = resp.json()
     assert data["engine"] == "local_whisper"
-    assert data["ready"] is True
+    assert isinstance(data["ready"], bool)
+    assert isinstance(data["installed"], bool)
+    if not data["installed"]:
+        # Honest unavailable: not ready, error named, fallback flagged.
+        assert data["ready"] is False
+        assert data["error"]
+        assert data["active_fallback"] is True
 
 
 def test_10_api_tts_status_and_engines():
     resp = client.get("/api/tts/status")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["provider"] in ("chatterbox", "indicvoice")
-    assert data["ready"] is True
+    assert data["provider"] in ("chatterbox", "indicvoice", "browser_speech_synthesis")
+    assert isinstance(data["ready"], bool)
+    if data["provider"] == "browser_speech_synthesis":
+        assert data["ready"] is False
+        assert data["active_fallback"] is True
 
     resp_engines = client.get("/api/tts/engines")
     assert resp_engines.status_code == 200

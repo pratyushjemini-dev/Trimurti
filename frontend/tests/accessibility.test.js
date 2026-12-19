@@ -50,5 +50,5 @@ test('subsystem status defaults to UNKNOWN, never ONLINE', () => {
 test('offline fallbacks do not invent a provider or memory state', () => {
   const api = read('src/services/api.js');
   assert.doesNotMatch(api, /subsystem_status: 'ONLINE'/);
-  assert.match(api, /active_provider: 'unknown'/);
+  assert.match(api, /active_provider: 'UNKNOWN'/);
 });

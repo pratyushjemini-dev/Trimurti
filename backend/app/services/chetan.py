@@ -7,9 +7,11 @@ recorded in history and emitted to the event system. A failing check
 is recorded as an error run — never reported as success.
 """
 from __future__ import annotations
-import asyncio, inspect, threading, time, uuid
+import asyncio, inspect, logging, math, threading, time, uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger("trimurti.chetan")
 
 @dataclass
 class Monitor:
@@ -17,6 +19,7 @@ class Monitor:
     name: str
     check: Callable[[], Any]
     interval_seconds: float = 300.0
+    timeout_seconds: float = 30.0
     enabled: bool = True
     last_run_at: Optional[float] = None
     next_run_at: float = field(default_factory=time.time)
@@ -27,13 +30,16 @@ class Monitor:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "name": self.name, "interval_seconds": self.interval_seconds,
-                "enabled": self.enabled, "last_run_at": self.last_run_at,
+                "enabled": self.enabled, "timeout_seconds": self.timeout_seconds,
+                "last_run_at": self.last_run_at,
                 "next_run_at": self.next_run_at, "run_count": self.run_count,
                 "failure_count": self.failure_count, "last_result": self.last_result,
                 "last_error": self.last_error}
 
 class Chetan:
     def __init__(self, history_limit: int = 200):
+        if not isinstance(history_limit, int) or isinstance(history_limit, bool) or history_limit < 1:
+            raise ValueError("history_limit must be an integer >= 1")
         self._monitors: Dict[str, Monitor] = {}
         self._history: List[Dict[str, Any]] = []
         self._history_limit = history_limit
@@ -43,13 +49,17 @@ class Chetan:
 
     # -- registry -----------------------------------------------------
     def register(self, name: str, check: Callable[[], Any],
-                 interval_seconds: float = 300.0, enabled: bool = True) -> Monitor:
+                 interval_seconds: float = 300.0, enabled: bool = True,
+                 timeout_seconds: float = 30.0) -> Monitor:
         if not name.strip() or not callable(check):
             raise ValueError("monitor requires a name and a callable check")
-        if interval_seconds < 1:
-            raise ValueError("interval_seconds must be >= 1")
+        if not math.isfinite(interval_seconds) or interval_seconds < 1:
+            raise ValueError("interval_seconds must be finite and >= 1")
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be finite and > 0")
         m = Monitor(id=uuid.uuid4().hex[:12], name=name.strip(), check=check,
-                    interval_seconds=float(interval_seconds), enabled=enabled)
+                    interval_seconds=float(interval_seconds),
+                    timeout_seconds=float(timeout_seconds), enabled=enabled)
         with self._lock:
             self._monitors[m.id] = m
         return m
@@ -81,11 +91,20 @@ class Chetan:
         started = time.time()
         record: Dict[str, Any] = {"monitor_id": m.id, "name": m.name, "started_at": started}
         try:
-            result = m.check()
-            if inspect.isawaitable(result):
-                result = await result
+            async def _run():
+                if inspect.iscoroutinefunction(m.check):
+                    return await m.check()
+                result = await asyncio.to_thread(m.check)
+                if inspect.isawaitable(result):
+                    return await result
+                return result
+            result = await asyncio.wait_for(_run(), timeout=m.timeout_seconds)
             record.update(status="ok", result=result, error=None)
             m.last_result, m.last_error = result, None
+        except asyncio.TimeoutError:
+            record.update(status="error", result=None,
+                          error=f"TimeoutError: check exceeded {m.timeout_seconds}s")
+            m.last_error = record["error"]; m.failure_count += 1
         except Exception as e:  # recorded honestly, not swallowed as success
             record.update(status="error", result=None, error=f"{type(e).__name__}: {e}")
             m.last_error = record["error"]; m.failure_count += 1
@@ -101,7 +120,15 @@ class Chetan:
     async def run_due(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
         now = now or time.time()
         due = [m.id for m in list(self._monitors.values()) if m.enabled and m.next_run_at <= now]
-        return [await self.run_monitor(mid) for mid in due]
+        out = []
+        for mid in due:
+            try:
+                out.append(await self.run_monitor(mid))
+            except KeyError:
+                continue  # unregistered between snapshot and run
+            except Exception:
+                logger.exception("chetan monitor %s crashed outside run_monitor", mid)
+        return out
 
     @staticmethod
     def _emit(record: Dict[str, Any]) -> None:
@@ -119,7 +146,12 @@ class Chetan:
     # -- background loop ----------------------------------------------
     async def _loop(self, tick: float = 5.0) -> None:
         while not self._stop.is_set():
-            await self.run_due()
+            try:
+                await self.run_due()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("chetan background loop error; continuing")
             try: await asyncio.wait_for(self._stop.wait(), timeout=tick)
             except asyncio.TimeoutError: pass
 
@@ -132,10 +164,26 @@ class Chetan:
 
     async def stop(self) -> None:
         self._stop.set()
-        if self._task:
-            try: await asyncio.wait_for(self._task, timeout=5)
-            except Exception: self._task.cancel()
-            self._task = None
+        task, self._task = self._task, None
+        if task and task.get_loop() is not asyncio.get_running_loop():
+            # Started under a previous event loop (e.g. tests): cancel thread-safely.
+            try:
+                task.get_loop().call_soon_threadsafe(task.cancel)
+            except RuntimeError:
+                pass
+            task = None
+        if task:
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=5)
+            except asyncio.TimeoutError:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            except asyncio.CancelledError:
+                task.cancel()
+                raise
 
     def status(self) -> Dict[str, Any]:
         glue: Dict[str, Any] = {}

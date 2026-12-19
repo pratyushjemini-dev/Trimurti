@@ -169,7 +169,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 choice = data.get("choices", [{}])[0]
                 content = choice.get("message", {}).get("content", "")
                 usage = data.get("usage", {})
-                tokens = usage.get("total_tokens", 0)
+                tokens = int(usage.get("total_tokens") or 0)
 
                 self.record_success(latency_ms=latency_ms, tokens=tokens)
 
@@ -180,8 +180,8 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                     "latency_ms": latency_ms,
                     "status": "success",
                     "usage": {
-                        "prompt_tokens": usage.get("prompt_tokens", 0),
-                        "completion_tokens": usage.get("completion_tokens", 0),
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
                     }
                 }
         except httpx.TimeoutException as te:

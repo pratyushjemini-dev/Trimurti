@@ -6,6 +6,7 @@ Detects internet availability, manages operating mode transitions:
 - LOCAL: Internet unreachable, operating in local-only mode (Ollama + Local Tools + Smṛti)
 """
 
+import threading
 import time
 import socket
 import logging
@@ -22,6 +23,8 @@ class ConnectivityService:
         self._cached_online: bool = True
         self._last_probe_time: float = 0.0
         self._cache_duration: float = 5.0  # seconds
+        self._probe_lock = threading.Lock()
+        self._probe_in_flight = False
 
     def is_online(self, force_refresh: bool = False) -> bool:
         """
@@ -43,26 +46,37 @@ class ConnectivityService:
         now = time.time()
         if not force_refresh and (now - self._last_probe_time) < self._cache_duration:
             return self._cached_online
-
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(self.timeout)
-            sock.connect((self.probe_host, self.probe_port))
-            sock.close()
-            self._cached_online = True
-        except Exception:
-            # Fallback probe to Google DNS
-            try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(self.timeout)
-                sock.connect(("8.8.8.8", 53))
-                sock.close()
-                self._cached_online = True
-            except Exception:
-                self._cached_online = False
-
-        self._last_probe_time = now
+        if force_refresh:
+            self._probe_now()
+            return self._cached_online
+        # Stale cache: refresh in a background thread and return the last
+        # known value immediately — routing must never block the event loop
+        # on socket timeouts (previously up to ~3s per stale check).
+        with self._probe_lock:
+            if not self._probe_in_flight:
+                self._probe_in_flight = True
+                threading.Thread(target=self._probe_now, daemon=True,
+                                 name="connectivity-probe").start()
         return self._cached_online
+
+    def _probe_now(self) -> None:
+        try:
+            online = self._socket_probe(self.probe_host, self.probe_port) \
+                or self._socket_probe("8.8.8.8", 53)
+            self._cached_online = online
+            self._last_probe_time = time.time()
+        finally:
+            with self._probe_lock:
+                self._probe_in_flight = False
+
+    def _socket_probe(self, host: str, port: int) -> bool:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(self.timeout)
+                sock.connect((host, port))
+            return True
+        except Exception:
+            return False
 
     def get_operating_mode(self) -> str:
         """

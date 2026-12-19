@@ -17,9 +17,10 @@ Single-user personal AI OS. FastAPI backend (`backend/app`), React/Vite HUD
 | KOSHA | Secure personal storage, backup | `app/services/kosha.py`, `backup.py` |
 | BHUVANADRISHTI | Geographic/environmental/world context | `app/services/bhuvanadrishti.py` |
 
-Status is reported, never assumed: `GET /api/subsystems/status` (frontend
-falls back to `/api/runtime/truth`, then `/api/health`). Anything unreported
-renders `UNKNOWN` in the HUD.
+Status is reported, never assumed: the HUD reads `GET /api/subsystems/status`
+(normalized by `frontend/src/services/subsystemStatus.js`); if that fails it
+falls back to runtime-truth data, and anything still unreported renders
+`UNKNOWN`, never a guessed ONLINE.
 
 ## Model routing
 Providers: NVIDIA NIM, Google Gemini, OpenAI, Anthropic, OpenRouter, Groq,
@@ -41,3 +42,6 @@ provider response must never be simulated.
 Three zones (conversations drawer / chat / telemetry rail) collapsing to a
 single column with drawers in portrait. See `DESIGN.md` for the binding
 visual and anti-slop rules.
+
+Fonts (Chakra Petch/Inter/JetBrains Mono) load from Google Fonts; offline
+use falls back to system fonts until self-hosting lands.

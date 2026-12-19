@@ -1,9 +1,9 @@
 # TRIMURTI Security Audit
 
-Scope of this pass: frontend, docs, scripts. Backend code was audited by the
-backend workstream; items below marked *frontend-verified* were checked and
-fixed here, the rest are stated as design/known limitations, not as verified
-backend results.
+Scope: full second-pass review of the 56 files changed on
+`dev/trimurti-autonomous-v1` (PR #1, kept open, not merged), frontend and
+backend. Backend controls below were audited in code and covered by the
+backend test suite; remaining items are stated as known limitations.
 
 ## Fixed in this pass (frontend-verified)
 - Subsystem panel defaulted every subsystem to ONLINE and voice/local-AI to
@@ -19,9 +19,13 @@ backend results.
   `prefers-reduced-motion`, 44px touch targets, aria-labels on icon
   buttons, dim-text contrast raised.
 - Broken frontend test script (`node --test tests/` fails on Node 24)
-  fixed to `node --test tests/*.test.js`; build verified.
+  fixed to explicit test files (also Windows cmd.exe-safe, no shell glob);
+  build verified.
+- Remote-access docs corrected: built SPA from the backend +
+  `NARAD_API_KEY` + reverse proxy/VPN is the supported path; Vite `--host`
+  cannot authenticate LAN clients and no-key LAN exposure is unsafe.
 
-## Design controls (backend, verify in backend report)
+## Backend controls (audited)
 - Bearer `NARAD_API_KEY` for non-loopback/cloud; Vite proxy injects it
   server-side for loopback only and never overwrites client credentials
   (covered by `frontend/tests/naradDevAuth.test.js`).
@@ -38,19 +42,25 @@ backend results.
 - Local voice/vision models are optional heavyweight dependencies; when
   absent those subsystems must report unavailable (frontend now does).
 - Frontend bundle is a single ~363 kB JS chunk; code-splitting is future work.
+- Fonts load from Google Fonts (Chakra Petch/Inter/JetBrains Mono): offline
+  or firewalled use falls back to system fonts; self-hosting is future work.
+- BHUVANADRISHTI uses Open-Meteo, which is keyless — no API key to protect,
+  but weather/geocoding queries leave the machine; disable the subsystem if
+  that is unacceptable.
 
 ## Subsystem classification
-Classification reflects code presence + frontend reporting honesty at this
-checkpoint; runtime verification belongs to the backend test report.
+From `GET /api/subsystems/status` in the verification environment (Linux VM,
+no provider keys/Ollama/voice models/desktop session); classes rise on the
+owner's Mac once keys/models/hardware are present.
 | Subsystem | Class | Reason |
 |---|---|---|
-| NARAD | Operational | Chat/SSE/router wired end-to-end in HUD |
-| MANTHAN | Partial | Planning code present; depth depends on provider |
-| SMRITI | Operational | Memory + knowledge UI and APIs present |
-| KRIYA | Partial | Tools + policy present; OS automation is platform-dependent |
-| TRINETRA | Partial | Vision present; needs provider/screen permission |
-| VAANI | Partial | Browser voice works; local STT/TTS need optional models |
-| CHETAN | Partial | Scheduler/monitors present; long-run behaviour unverified here |
-| SUTRA | Partial | API/plugin surface present; MCP depth unverified here |
-| KOSHA | Partial | Storage/backup present; cross-device sync unverified here |
-| BHUVANADRISHTI | Partial | World-context service present; data sources need keys/network |
+| NARAD | Partial | Orchestrator/router verified; needs a provider key for chat |
+| MANTHAN | Partial | Planning verified; LLM reasoning needs a provider |
+| SMRITI | Operational | Memory, retrieval, knowledge graph tested |
+| KRIYA | Operational | Tools + action policy tested; desktop control is platform-gated |
+| TRINETRA | Partial | Truthful-unavailable path tested; capture needs macOS/Windows + vision key |
+| VAANI | Partial | Honest status/fallback tested; local engines need optional models |
+| CHETAN | Operational | Monitors/scheduler tested, auto-starts in lifespan |
+| SUTRA | Operational | Plugin registry + JSON-RPC tested |
+| KOSHA | Partial | Vault tested; encryption only with `KOSHA_FERNET_KEY` set |
+| BHUVANADRISHTI | Operational | Open-Meteo client (keyless) tested; live calls need network |

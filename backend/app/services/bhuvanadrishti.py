@@ -4,8 +4,8 @@ Real HTTP only; on network failure raises BhuvanaError (never fake data).
 Responses cached with TTL. httpx is a declared backend dependency.
 """
 from __future__ import annotations
-import threading, time
-from typing import Any, Dict, Optional
+import copy, threading, time
+from typing import Any, Dict
 
 import httpx
 
@@ -22,8 +22,10 @@ def validate_coordinates(lat: float, lon: float) -> None:
         raise BhuvanaError("longitude must be within [-180, 180]")
 
 class Bhuvanadrishti:
-    def __init__(self, timeout: float = 10.0, cache_ttl: float = 600.0):
+    def __init__(self, timeout: float = 10.0, cache_ttl: float = 600.0,
+                 cache_max: int = 256):
         self.timeout, self.cache_ttl = timeout, cache_ttl
+        self.cache_max = max(1, int(cache_max))
         self._cache: Dict[str, Any] = {}
         self._lock = threading.Lock()
 
@@ -32,16 +34,25 @@ class Bhuvanadrishti:
         with self._lock:
             hit = self._cache.get(key)
             if hit and time.time() - hit[0] < self.cache_ttl:
-                return hit[1]
+                return copy.deepcopy(hit[1])
         try:
             resp = httpx.get(url, params=params, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
+        except BhuvanaError:
+            raise
         except Exception as e:
-            raise BhuvanaError(f"world-intelligence request failed: {e}") from e
+            # Never echo the request URL (carries user coordinates).
+            raise BhuvanaError(
+                f"world-intelligence request failed: {type(e).__name__}") from None
+        if not isinstance(data, dict):
+            raise BhuvanaError("world-intelligence upstream returned invalid data")
         with self._lock:
-            self._cache[key] = (time.time(), data)
-        return data
+            self._cache.pop(key, None)
+            self._cache[key] = (time.time(), copy.deepcopy(data))
+            while len(self._cache) > self.cache_max:
+                self._cache.pop(next(iter(self._cache)))  # evict oldest
+        return copy.deepcopy(data)
 
     def weather(self, lat: float, lon: float) -> Dict[str, Any]:
         validate_coordinates(lat, lon)
@@ -59,10 +70,13 @@ class Bhuvanadrishti:
             raise BhuvanaError("place name required")
         data = self._get(GEOCODE_URL, {"name": name.strip(), "count": max(1, min(count, 20)),
                                        "language": "en", "format": "json"})
+        raw = data.get("results") or []
+        if not isinstance(raw, list):
+            raise BhuvanaError("world-intelligence upstream returned invalid data")
         results = [{"name": r.get("name"), "country": r.get("country"),
                     "admin1": r.get("admin1"), "latitude": r.get("latitude"),
                     "longitude": r.get("longitude"), "timezone": r.get("timezone")}
-                   for r in data.get("results", [])]
+                   for r in raw if isinstance(r, dict)]
         return {"source": "open-meteo-geocoding", "query": name, "results": results}
 
     def weather_for_place(self, name: str) -> Dict[str, Any]:

@@ -494,8 +494,8 @@ export default function App() {
     }
   };
 
-  const activeModel = lastTelemetry?.model || healthData?.active_model || 'unknown';
-  const activeProvider = lastTelemetry?.provider || healthData?.active_provider || 'unknown';
+  const activeModel = lastTelemetry?.model || healthData?.active_model || 'UNKNOWN';
+  const activeProvider = lastTelemetry?.provider || healthData?.active_provider || 'UNKNOWN';
 
   return (
     <div className="flex h-[100dvh] w-full max-w-full bg-narad-bg overflow-hidden text-narad-text select-none font-sans relative">

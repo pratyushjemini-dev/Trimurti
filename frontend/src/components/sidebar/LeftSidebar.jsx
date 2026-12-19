@@ -20,9 +20,9 @@ export default function LeftSidebar({
   onDeleteChat,
   isHealthy = true,
   onOpenKnowledgeBase,
-  knowledgeDocCount = 0,
+  knowledgeDocCount = null,
   onOpenSmritiMemory,
-  memoryCount = 0,
+  memoryCount = null,
   onOpenAgentTools,
   onOpenSystemSettings,
   isOpen = false,
@@ -154,7 +154,7 @@ export default function LeftSidebar({
           <Brain size={14} className="text-narad-saffron group-hover:scale-110 transition-transform flex-shrink-0 animate-pulse" />
           <span className="font-medium">Smṛti Memory</span>
           <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-narad-saffron/15 border border-narad-saffron/35 text-narad-gold font-mono">
-            {memoryCount > 0 ? `${memoryCount} FACTS` : '—'}
+            {memoryCount == null ? 'UNKNOWN' : `${memoryCount} FACTS`}
           </span>
         </button>
 
@@ -166,7 +166,7 @@ export default function LeftSidebar({
           <Database size={14} className="text-narad-cyan group-hover:scale-110 transition-transform flex-shrink-0" />
           <span className="font-medium">Knowledge Base</span>
           <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-narad-cyan/15 border border-narad-cyan/35 text-narad-cyan font-mono">
-            {knowledgeDocCount > 0 ? `${knowledgeDocCount} DOCS` : '—'}
+            {knowledgeDocCount == null ? 'UNKNOWN' : `${knowledgeDocCount} DOCS`}
           </span>
         </button>
 

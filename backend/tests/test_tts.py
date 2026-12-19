@@ -86,7 +86,9 @@ def test_chatterbox_language_detection():
 def test_tts_manager_lifecycle():
     """Verify TTSManager singleton orchestration and diagnostic samples registry."""
     status = tts_manager.get_status()
-    assert status.provider == "chatterbox"
+    assert status.provider in ("chatterbox", "indicvoice", "browser_speech_synthesis")
+    if status.provider == "browser_speech_synthesis":
+        assert status.ready is False and status.active_fallback is True
 
     assert "english" in DIAGNOSTIC_SAMPLES
     assert "hindi" in DIAGNOSTIC_SAMPLES
@@ -104,8 +106,10 @@ async def test_tts_status_endpoint(client: httpx.AsyncClient):
     assert response.status_code == 200
     data = response.json()
 
-    assert data["provider"] == "chatterbox"
+    assert data["provider"] in ("chatterbox", "indicvoice", "browser_speech_synthesis")
     assert data["mode"] == "local"
+    if data["provider"] == "browser_speech_synthesis":
+        assert data["ready"] is False and data["active_fallback"] is True
     assert isinstance(data["ready"], bool)
     assert isinstance(data["installed"], bool)
     assert "en" in data["supported_languages"]

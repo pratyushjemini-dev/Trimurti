@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     MAX_REQUEST_SIZE_BYTES: int = 15 * 1024 * 1024  # 15 MB limit
     RATE_LIMIT_PER_MINUTE: int = 120
     RATE_LIMIT_ENABLED: bool = True
+    # Explicit opt-out of the startup auth guard (local dev only). When False,
+    # startup is refused in cloud mode or on a non-loopback bind without
+    # NARAD_API_KEY / NARAD_NODE_TOKEN configured.
+    ALLOW_INSECURE_NO_AUTH: bool = False
 
     # AI Provider & Model Router Settings
     GROQ_API_KEY: str = ""
@@ -166,6 +170,39 @@ class Settings(BaseSettings):
                     pass
             return [i.strip() for i in v_clean.split(",") if i.strip()]
         return v
+
+    @field_validator("OPENAI_BASE_URL", "ANTHROPIC_BASE_URL", mode="before")
+    @classmethod
+    def validate_provider_base_url(cls, v, info):
+        defaults = {"OPENAI_BASE_URL": "https://api.openai.com/v1",
+                    "ANTHROPIC_BASE_URL": "https://api.anthropic.com/v1"}
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return defaults[info.field_name]
+        from urllib.parse import urlparse
+        url = str(v).strip().rstrip("/")
+        parsed = urlparse(url)
+        loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        if parsed.scheme == "https" and parsed.hostname:
+            return url
+        if parsed.scheme == "http" and loopback:
+            return url
+        raise ValueError(
+            f"{info.field_name} must be an https URL (http allowed only for loopback); got {url!r}")
+
+    @field_validator("CORS_ORIGINS", mode="after")
+    @classmethod
+    def validate_cors_origins(cls, v):
+        cleaned = []
+        for origin in v or []:
+            o = str(origin).strip()
+            # Reject opaque "null" origin and any wildcard pattern: with
+            # allow_credentials=True these would defeat the allowlist.
+            if not o or o.lower() == "null" or "*" in o:
+                continue
+            if not (o.startswith("http://") or o.startswith("https://")):
+                continue
+            cleaned.append(o)
+        return cleaned
 
     model_config = SettingsConfigDict(
         env_file=str(loaded_file) if loaded_file else str(BACKEND_ENV_PATH),

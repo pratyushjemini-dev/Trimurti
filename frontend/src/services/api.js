@@ -1,3 +1,5 @@
+import { normalizeSubsystems } from './subsystemStatus.js';
+
 const BASE_URL = '/api';
 
 export const api = {
@@ -10,11 +12,11 @@ export const api = {
       console.warn('Backend offline or unreachable:', err);
       return {
         status: 'offline',
-        system: 'NARAD',
-        version: '0.1.0',
+        system: 'UNKNOWN',
+        version: 'UNKNOWN',
         database: 'disconnected',
-        active_provider: 'unknown',
-        active_model: 'unknown',
+        active_provider: 'UNKNOWN',
+        active_model: 'UNKNOWN',
         is_configured: false
       };
     }
@@ -22,9 +24,11 @@ export const api = {
 
   async getSubsystemsStatus() {
     try {
-      const res = await fetch(`${BASE_URL}/subsystems/status`);
-      if (!res.ok) return null; // endpoint may not exist yet; caller falls back to runtime truth / health
-      return await res.json();
+      const res = await fetch(`${BASE_URL}/subsystems/status`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return null; // caller falls back to runtime truth
+      return normalizeSubsystems(await res.json());
     } catch {
       return null;
     }
@@ -625,7 +629,7 @@ export const api = {
       console.warn('[Smriti API] Status fetch notice:', err);
       return {
         enabled: false,
-        backend: 'unknown',
+        backend: 'UNKNOWN',
         persistent: false,
         total_memories: null,
         active_memories: null,

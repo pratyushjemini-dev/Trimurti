@@ -77,19 +77,22 @@ class ProviderManager:
         pid = provider_id.lower().strip()
         return PROVIDER_ALIASES.get(pid, pid) in self._providers
 
-    def get_provider(self, provider_id: Optional[str] = None) -> BaseLLMProvider:
-        pid = (provider_id or self._active_provider_id).lower().strip()
+    def get_provider(self, provider_id: Optional[str] = None) -> Optional[BaseLLMProvider]:
+        """None argument -> active provider (fallback chain). An explicit
+        unknown id returns None: silently substituting another provider
+        would misreport which model answered."""
+        if provider_id is None:
+            pid = (self._active_provider_id or "").lower().strip()
+            pid = PROVIDER_ALIASES.get(pid, pid)
+            return (self._providers.get(pid)
+                    or self._providers.get("groq")
+                    or self._providers.get("nvidia")
+                    or self._providers.get("gemini")
+                    or self._providers.get("openrouter")
+                    or self._providers.get("ollama"))
+        pid = provider_id.lower().strip()
         pid = PROVIDER_ALIASES.get(pid, pid)
-        if pid not in self._providers:
-            return (
-                self._providers.get(self._active_provider_id)
-                or self._providers.get("groq")
-                or self._providers.get("nvidia")
-                or self._providers.get("gemini")
-                or self._providers.get("openrouter")
-                or self._providers.get("ollama")
-            )
-        return self._providers[pid]
+        return self._providers.get(pid)
 
     def set_active_provider(self, provider_id: str) -> bool:
         pid = provider_id.lower().strip()

@@ -4,6 +4,7 @@ Prepares NARAD for standalone cloud deployment while fully preserving local Mac 
 """
 
 import asyncio
+import logging
 import os
 import platform
 import uuid
@@ -45,37 +46,71 @@ from app.api.routes import (
 from app.api.v1 import v1_router
 
 
+logger = logging.getLogger("narad.main")
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = (BACKEND_DIR.parent / "frontend" / "dist").resolve()
 
 
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", ""}
+
+
+def _enforce_auth_configuration() -> None:
+    """Refuse to start exposed without credentials (fail closed).
+
+    Cloud mode or a non-loopback bind with no NARAD_API_KEY/NARAD_NODE_TOKEN
+    would serve every route unauthenticated. ALLOW_INSECURE_NO_AUTH=True is
+    the explicit local-dev override.
+    """
+    if getattr(settings, "ALLOW_INSECURE_NO_AUTH", False):
+        return
+    hosts = {str(getattr(settings, "HOST", "") or "").strip().lower(),
+             str(getattr(settings, "API_HOST", "") or "").strip().lower()}
+    exposed = settings.is_cloud or bool(hosts - _LOOPBACK_HOSTS)
+    has_credentials = bool((getattr(settings, "NARAD_API_KEY", "") or "").strip()
+                           or (getattr(settings, "NARAD_NODE_TOKEN", "") or "").strip())
+    if exposed and not has_credentials:
+        raise RuntimeError(
+            "Refusing to start: cloud mode or non-loopback bind without "
+            "NARAD_API_KEY/NARAD_NODE_TOKEN would expose all routes "
+            "unauthenticated. Set a credential, bind to 127.0.0.1, or set "
+            "ALLOW_INSECURE_NO_AUTH=True for local development only.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize database schema and perform migrations
+    _enforce_auth_configuration()
     init_db()
-    if getattr(settings, "SUBSYSTEM_SCHEDULER_ENABLED", True):
+    scheduler_enabled = getattr(settings, "SUBSYSTEM_SCHEDULER_ENABLED", True)
+    poll_stop_event = asyncio.Event()
+    poll_task = None
+    if scheduler_enabled:
         scheduler_service.start()
         register_builtin_monitors()
         chetan.start()
-    poll_stop_event = asyncio.Event()
 
-    async def _scheduler_poll_loop():
-        while not poll_stop_event.is_set():
-            try:
-                await scheduler_service.poll_due_tasks()
-            except Exception as e:
-                pass
-            try:
-                await asyncio.wait_for(poll_stop_event.wait(), timeout=scheduler_service.poll_interval)
-            except asyncio.TimeoutError:
-                pass
+        async def _scheduler_poll_loop():
+            while not poll_stop_event.is_set():
+                try:
+                    await scheduler_service.poll_due_tasks()
+                except Exception:
+                    logger.exception("Scheduler poll iteration failed")
+                try:
+                    await asyncio.wait_for(poll_stop_event.wait(),
+                                           timeout=scheduler_service.poll_interval)
+                except asyncio.TimeoutError:
+                    pass
 
-    poll_task = asyncio.create_task(_scheduler_poll_loop())
+        poll_task = asyncio.create_task(_scheduler_poll_loop())
     try:
         yield
     finally:
         poll_stop_event.set()
-        poll_task.cancel()
+        if poll_task is not None:
+            poll_task.cancel()
+            try:
+                await poll_task
+            except asyncio.CancelledError:
+                pass
         await chetan.stop()
         scheduler_service.stop()
 
@@ -137,10 +172,12 @@ app.include_router(chats.router, prefix="/api")
 app.include_router(messages.router, prefix="/api")
 app.include_router(knowledge.router, prefix="/api")
 app.include_router(agent.router, prefix="/api")
-app.include_router(tts.router, prefix="/api")
-app.include_router(stt.router, prefix="/api")
-app.include_router(voice.router, prefix="/api")
-app.include_router(local_ai.router, prefix="/api")
+if getattr(settings, "SUBSYSTEM_VOICE_ENABLED", True):
+    app.include_router(tts.router, prefix="/api")
+    app.include_router(stt.router, prefix="/api")
+    app.include_router(voice.router, prefix="/api")
+if getattr(settings, "SUBSYSTEM_LOCAL_AI_ENABLED", True):
+    app.include_router(local_ai.router, prefix="/api")
 app.include_router(runtime.router, prefix="/api")
 app.include_router(memory.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")

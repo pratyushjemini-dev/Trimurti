@@ -24,11 +24,11 @@ from app.core.config import settings
 logger = logging.getLogger("narad.security")
 
 # Endpoints exempt from authentication
+# Docs/schema are public only when no auth is configured (local dev). Once
+# credentials exist they require auth like any other route.
+DOC_PATHS: Set[str] = {"/docs", "/redoc", "/openapi.json"}
 PUBLIC_PATHS: Set[str] = {
     "/",
-    "/docs",
-    "/redoc",
-    "/openapi.json",
     "/health",
     "/api/health",
     "/ready",
@@ -113,13 +113,12 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         req_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
         path = request.url.path
 
-        # 1. Path exemption check
-        is_public = path in PUBLIC_PATHS or path.rstrip("/") in PUBLIC_PATHS
-
         # 2. Single-user Auth Boundary & Secure Node Token Verification
         api_key = getattr(settings, "NARAD_API_KEY", "")
         node_token = getattr(settings, "NARAD_NODE_TOKEN", "")
         auth_required = bool((api_key and api_key.strip()) or (node_token and node_token.strip()))
+        normalized = path.rstrip("/") or "/"
+        is_public = normalized in PUBLIC_PATHS or (normalized in DOC_PATHS and not auth_required)
         if auth_required and not is_public:
             # Check Bearer token, X-Narad-Key, or X-Node-Token header
             auth_header = request.headers.get("Authorization", "")

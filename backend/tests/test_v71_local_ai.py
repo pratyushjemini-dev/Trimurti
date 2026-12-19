@@ -88,9 +88,17 @@ async def test_05_local_provider_in_provider_manager():
     provider = provider_manager.get_provider("huggingface")
     assert provider is not None
     assert provider.provider_id == "huggingface"
-    assert provider.is_configured() is True
+    # Registration is software-only; configured-ness tracks the local
+    # runtime honestly (False when torch/transformers are absent).
+    import importlib.util
+    assert provider.is_configured() is (importlib.util.find_spec("torch") is not None)
     assert provider.supports_tools() is False
     assert provider.supports_streaming() is True
+    if not provider.is_configured():
+        res = await provider.generate_response(
+            messages=[{"role": "user", "content": "Hello from NARAD."}], max_tokens=20)
+        assert res["status"] != "success"  # honest unavailable, never fake
+        return
 
     res = await provider.generate_response(
         messages=[{"role": "user", "content": "Hello from NARAD."}],

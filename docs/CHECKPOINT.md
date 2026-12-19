@@ -1,7 +1,7 @@
 # TRIMURTI Checkpoint — frontend/docs/scripts workstream
 
-Branch: `dev/trimurti-autonomous-v1`. Nothing committed or pushed by this
-workstream. Backend (`backend/app/**`) untouched here.
+Branch: `dev/trimurti-autonomous-v1`, committed, pushed, and open as PR #1
+(do not merge until owner review on MacBook).
 
 ## Done
 - Anti-slop frontend pass: honest UNKNOWN subsystem/voice/local-AI status
@@ -41,3 +41,16 @@ workstream. Backend (`backend/app/**`) untouched here.
 - See docs/TEST_RESULTS.md for exact commands and unverified areas.
 - Next: run prerequisite suites on owner's Mac/Windows node with provider
   keys + Ollama + voice models; then merge dev branch after review.
+
+## Update 2026-12-19 (second pass)
+- PR #1 kept open at owner's instruction; second-pass review of all 56 files.
+- Test gating is per-prerequisite with full nodeids (per voice engine,
+  torch+transformers+sentence-transformers for HF, Ollama daemon+model probe,
+  darwin-only Apple tests). Software-only tests un-skipped: mocked Ollama
+  phase-2 pair, honest voice/TTS status, truthful-vision, HF registration.
+- `scripts/start.sh` is bash 3.2 compatible; `install.sh` checks Node>=18 and
+  venv Python, no pip self-upgrade. `npm test` uses explicit files
+  (Windows-safe). Vite proxy target overridable via `NARAD_BACKEND_URL`.
+- Remote-access docs corrected (built SPA + API key + proxy/VPN).
+- `docs/MACBOOK_TEST.md`: side-by-side review-copy instructions that do not
+  touch the existing installation (ports 8011/5174, isolated DB/KOSHA dirs).

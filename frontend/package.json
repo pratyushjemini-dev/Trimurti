@@ -7,8 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:auth": "node --test tests/*.test.js",
-    "test": "node --test tests/*.test.js"
+    "test:auth": "node --test tests/accessibility.test.js tests/markdown.test.js tests/naradDevAuth.test.js tests/subsystemStatus.test.js",
+    "test": "node --test tests/accessibility.test.js tests/markdown.test.js tests/naradDevAuth.test.js tests/subsystemStatus.test.js"
   },
   "dependencies": {
     "lucide-react": "^0.359.0",

@@ -4,8 +4,14 @@ Actual runs, not estimates. Environment: no cloud provider keys, no Ollama
 daemon, no local voice/HF models, no macOS/Windows desktop session.
 
 ## Backend
-`PYTHONPATH=. .venv/bin/python -m pytest tests/ -q` (excluding the five
-`test_*live_e2e.py` files, which need a live server plus configured providers):
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python -m pytest tests/ -q -p no:cacheprovider \
+  --ignore=tests/test_live_e2e.py --ignore=tests/test_v32_live_e2e.py \
+  --ignore=tests/test_v4_live_e2e.py --ignore=tests/test_v5_live_e2e.py \
+  --ignore=tests/test_v6_live_e2e.py
+```
+(The five `test_*live_e2e.py` files need a live server plus configured providers.)
 
 **476 passed, 51 skipped, 0 failed** (66.8s)
 
@@ -27,7 +33,7 @@ reachable as a successful chat response (removed entirely).
 
 ## Frontend
 - `npm run build`: PASS — JS 363.09 kB (gzip 96.04), CSS 63.13 kB (gzip 10.88)
-- `npm test`: **15/15 pass** (accessibility static checks, markdown, dev-auth)
+- `npm test`: **18/18 pass** after second pass (accessibility, markdown, dev-auth, subsystem-status normalization); explicit test files, Windows-safe
 
 ## Live smoke (uvicorn + TestClient)
 - `GET /health` 200, `GET /` 200 (built SPA), `GET /api/subsystems/status` 200
@@ -42,3 +48,13 @@ reachable as a successful chat response (removed entirely).
 Live OpenAI/Anthropic/Groq/etc. calls, Ollama, VAANI voice models, TRINETRA
 screen capture, KRIYA desktop control on macOS/Windows, real-device 9:16
 visual pass, Windows 10 8GB install.
+
+## Second pass (2026-12-19 late)
+Independent code review of all 56 changed files found and fixed: subsystem
+panel shape mismatch (critical), auth fail-open in cloud, Anthropic vision
+conversion, explicit-provider override, SUTRA self-asserted confirmation,
+KOSHA index overwrite/aliasing, dead subsystem flags, event-loop blocking,
+plus medium/low items documented in PR #1. Software-only skipped tests were
+un-skipped; remaining skips gate per-engine/per-model/per-OS.
+
+Backend: **511 passed, 43 skipped, 0 failed**. Frontend: **18/18**, build pass.

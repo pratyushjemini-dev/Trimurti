@@ -532,6 +532,8 @@ class ModelRouter:
         NOT CONFIGURED providers are excluded.
         Providers in cooldown are excluded unless allow_cooldown=True.
         """
+        if provider is None:
+            return False
         from app.services.connectivity import connectivity_service
         from app.core.provider_truth import validate_execution_mode
 
@@ -592,6 +594,12 @@ class ModelRouter:
         if execution_constraint is None and message:
             execution_constraint = detect_execution_constraint(message)
 
+        _aliases = {"claude": "anthropic", "gpt": "openai"}
+        explicit_pid = None
+        if requested_provider:
+            _req = requested_provider.lower().strip()
+            explicit_pid = _aliases.get(_req, _req)
+
         # =====================================================================
         # STEP 0a: LOCAL_ONLY HARD ENFORCEMENT
         # Priority: HARD EXECUTION CONSTRAINT > provider availability > task type > model preference > normal routing
@@ -600,8 +608,24 @@ class ModelRouter:
             category = task_category or (
                 self.classify_task(message or "", is_voice=is_voice) if message else TASK_GENERAL_CHAT
             )
-            # Only allow verified local providers
+            # Only allow verified local providers; honour an explicit local
+            # provider first, reject an explicit cloud provider honestly.
             local_order = ["ollama", "huggingface"]
+            if explicit_pid and explicit_pid not in local_order:
+                reason = (f"LOCAL_ONLY constraint conflicts with explicitly requested "
+                          f"cloud provider '{explicit_pid}'; refusing to substitute.")
+                return RouteDecision(
+                    provider_id=explicit_pid,
+                    model_name=requested_model or "none",
+                    provider=provider_manager.get_provider(explicit_pid),
+                    is_configured=False, task_category=category,
+                    routing_reason=reason, failover_candidates=[],
+                    execution_mode="cloud",
+                    endpoint=get_provider_endpoint(explicit_pid),
+                    why_this_choice=reason, fallback_used=False,
+                    execution_constraint=EXECUTION_LOCAL_ONLY)
+            if explicit_pid in local_order:
+                local_order = [explicit_pid] + [x for x in local_order if x != explicit_pid]
             resolved_pid = None
             resolved_provider = None
 
@@ -679,6 +703,21 @@ class ModelRouter:
                 self.classify_task(message or "", is_voice=is_voice) if message else TASK_GENERAL_CHAT
             )
             cloud_order = ["groq", "nvidia", "openrouter", "gemini", "openai", "anthropic"]
+            if explicit_pid and explicit_pid not in cloud_order:
+                reason = (f"CLOUD_ONLY constraint conflicts with explicitly requested "
+                          f"non-cloud provider '{explicit_pid}'; refusing to substitute.")
+                return RouteDecision(
+                    provider_id=explicit_pid,
+                    model_name=requested_model or "none",
+                    provider=provider_manager.get_provider(explicit_pid),
+                    is_configured=False, task_category=category,
+                    routing_reason=reason, failover_candidates=[],
+                    execution_mode="local",
+                    endpoint=get_provider_endpoint(explicit_pid),
+                    why_this_choice=reason, fallback_used=False,
+                    execution_constraint=EXECUTION_CLOUD_ONLY)
+            if explicit_pid in cloud_order:
+                cloud_order = [explicit_pid] + [x for x in cloud_order if x != explicit_pid]
             resolved_pid = None
             resolved_provider = None
 
@@ -690,7 +729,8 @@ class ModelRouter:
                     break
 
             if resolved_pid is None:
-                fallback_p = provider_manager.get_provider(self.default_provider_id)
+                fallback_p = (provider_manager.get_provider(self.default_provider_id)
+                              or provider_manager.get_provider())
                 reason = "CLOUD_ONLY: No cloud provider is currently available."
                 return RouteDecision(
                     provider_id=self.default_provider_id,
@@ -866,7 +906,10 @@ class ModelRouter:
                 )
             else:
                 resolved_pid = self.default_provider_id
-                resolved_provider = provider_manager.get_provider(resolved_pid)
+                resolved_provider = (provider_manager.get_provider(resolved_pid)
+                                     or provider_manager.get_provider())
+                if resolved_provider is not None:
+                    resolved_pid = resolved_provider.provider_id
                 logger.warning(
                     f"Model Router (V6.1): No eligible provider for task '{category}'. "
                     f"Falling back to default '{resolved_pid}'."
@@ -940,6 +983,16 @@ class ModelRouter:
         Builds failover chains containing ONLY vision-capable providers.
         If no configured provider supports vision, returns is_configured=False with 'NO_VISION_PROVIDER_AVAILABLE'.
         """
+        if not getattr(settings, "SUBSYSTEM_VISION_ENABLED", True):
+            return RouteDecision(
+                provider_id="none", model_name="none",
+                provider=provider_manager.get_provider(),
+                is_configured=False, task_category=TASK_VISION,
+                routing_reason="VISION subsystem disabled (SUBSYSTEM_VISION_ENABLED=False).",
+                failover_candidates=[], execution_mode="local",
+                endpoint="unknown",
+                why_this_choice="Vision subsystem is disabled by configuration.",
+                fallback_used=False)
         vision_models = [m for m in self.registry._models if m.enabled and m.vision_support]
         vision_provider_ids = list(dict.fromkeys([m.provider for m in vision_models]))
 
@@ -1002,7 +1055,8 @@ class ModelRouter:
                 configured_vision_providers.append((pid, p))
 
         if not configured_vision_providers:
-            default_p = provider_manager.get_provider("ollama" if is_offline else self.default_provider_id)
+            default_p = (provider_manager.get_provider("ollama" if is_offline else self.default_provider_id)
+                         or provider_manager.get_provider())
             reason = "LOCAL/OFFLINE: No local on-device provider supports vision input." if is_offline else "NO_VISION_PROVIDER_AVAILABLE: No configured provider supports vision input."
             return RouteDecision(
                 provider_id="none",

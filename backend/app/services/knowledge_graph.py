@@ -4,15 +4,24 @@ Separate from smriti.py so existing memory behaviour is untouched.
 Env SMRITI_GRAPH_PATH overrides location (default backend/data/).
 """
 from __future__ import annotations
-import json, os, threading, time
+import copy, json, logging, os, threading, time
 from collections import deque
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+logger = logging.getLogger("trimurti.knowledge_graph")
+MAX_NAME_CHARS = 200
+MAX_KIND_CHARS = 100
+MAX_RELATION_CHARS = 100
+MAX_PROPERTIES_BYTES = 16384
+
 class KnowledgeGraph:
     def __init__(self, path: Optional[Path] = None):
         env = os.environ.get("SMRITI_GRAPH_PATH")
-        self.path = Path(env) if env else (path or Path(__file__).resolve().parents[2] / "data" / "knowledge_graph.json")
+        # Explicit path argument wins over the environment.
+        self.path = Path(path) if path else (
+            Path(env) if env else
+            Path(__file__).resolve().parents[2] / "data" / "knowledge_graph.json")
         self._lock = threading.Lock()
         self._entities: Dict[str, Dict[str, Any]] = {}
         self._relations: List[Dict[str, Any]] = []
@@ -22,9 +31,24 @@ class KnowledgeGraph:
         if self.path.exists():
             try:
                 d = json.loads(self.path.read_text())
-                self._entities = d.get("entities", {})
-                self._relations = d.get("relations", [])
+                if not isinstance(d, dict):
+                    raise ValueError("graph file is not an object")
+                entities, relations = d.get("entities", {}), d.get("relations", [])
+                if not isinstance(entities, dict) or not isinstance(relations, list):
+                    raise ValueError("graph file schema invalid")
+                self._entities = {k: v for k, v in entities.items()
+                                  if isinstance(k, str) and isinstance(v, dict)}
+                self._relations = [r for r in relations if isinstance(r, dict)
+                                   and all(isinstance(r.get(f), str)
+                                           for f in ("source", "relation", "target"))]
             except Exception:
+                quarantine = self.path.with_name(
+                    f"{self.path.name}.corrupt-{int(time.time())}")
+                try:
+                    self.path.replace(quarantine)
+                    logger.warning("corrupt knowledge graph quarantined")
+                except OSError:
+                    logger.warning("corrupt knowledge graph could not be quarantined")
                 self._entities, self._relations = {}, []
 
     def _save(self) -> None:
@@ -37,11 +61,22 @@ class KnowledgeGraph:
 
     @staticmethod
     def _key(name: str) -> str:
+        if not isinstance(name, str):
+            raise ValueError("entity name required")
         k = name.strip().lower()
         if not k: raise ValueError("entity name required")
+        if len(k) > MAX_NAME_CHARS: raise ValueError("entity name too long")
         return k
 
     def add_entity(self, name: str, kind: str = "entity", properties: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        if kind and len(str(kind)) > MAX_KIND_CHARS:
+            raise ValueError("entity kind too long")
+        if properties:
+            if not isinstance(properties, dict):
+                raise ValueError("properties must be an object")
+            if len(json.dumps(properties, default=str)) > MAX_PROPERTIES_BYTES:
+                raise ValueError("properties too large")
+            properties = copy.deepcopy(properties)
         with self._lock:
             k = self._key(name)
             e = self._entities.get(k, {"name": name.strip(), "kind": kind, "properties": {}, "created_at": time.time()})
@@ -49,10 +84,14 @@ class KnowledgeGraph:
             if properties: e["properties"].update(properties)
             e["updated_at"] = time.time()
             self._entities[k] = e; self._save()
-            return dict(e)
+            return copy.deepcopy(e)
 
     def add_relation(self, source: str, relation: str, target: str) -> Dict[str, Any]:
-        if not relation.strip(): raise ValueError("relation required")
+        if not isinstance(relation, str) or not relation.strip():
+            raise ValueError("relation required")
+        if len(relation.strip()) > MAX_RELATION_CHARS:
+            raise ValueError("relation too long")
+        self._key(source); self._key(target)
         with self._lock:
             for n in (source, target):
                 if self._key(n) not in self._entities:
@@ -65,7 +104,7 @@ class KnowledgeGraph:
 
     def query(self, name: str) -> Dict[str, Any]:
         k = self._key(name)
-        return {"entity": self._entities.get(k),
+        return {"entity": copy.deepcopy(self._entities.get(k)),
                 "outgoing": [r for r in self._relations if r["source"].lower() == k],
                 "incoming": [r for r in self._relations if r["target"].lower() == k]}
 
@@ -85,10 +124,10 @@ class KnowledgeGraph:
                 if nxt not in seen:
                     seen.add(nxt); frontier.append((nxt, depth + 1))
         return {"start": start, "max_depth": max_depth,
-                "entities": [self._entities[k] for k in sorted(seen) if k in self._entities],
+                "entities": [copy.deepcopy(self._entities[k]) for k in sorted(seen) if k in self._entities],
                 "relations": edges}
 
     def stats(self) -> Dict[str, Any]:
-        return {"entities": len(self._entities), "relations": len(self._relations), "path": str(self.path)}
+        return {"entities": len(self._entities), "relations": len(self._relations)}
 
 knowledge_graph = KnowledgeGraph()

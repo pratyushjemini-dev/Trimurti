@@ -14,7 +14,8 @@ import httpx
 from app.core.config import settings
 from app.providers.base import BaseLLMProvider, HEALTH_UNAVAILABLE
 from app.providers.http_common import (
-    classify_http_error, error_result, redact, unconfigured_result,
+    classify_http_error, error_result, redact, safe_int, unconfigured_result,
+    validate_base_url,
 )
 
 logger = logging.getLogger("narad.providers.openai")
@@ -30,10 +31,10 @@ class OpenAIProvider(BaseLLMProvider):
                  transport: Optional[httpx.AsyncBaseTransport] = None):
         super().__init__()
         self._api_key_override = api_key
-        self._base_url = (base_url or getattr(settings, "OPENAI_BASE_URL", "") or DEFAULT_BASE_URL).rstrip("/")
+        self._base_url = validate_base_url(base_url or getattr(settings, "OPENAI_BASE_URL", ""), DEFAULT_BASE_URL, "OPENAI_BASE_URL")
         self._default_model = default_model or getattr(settings, "OPENAI_MODEL", "") or "gpt-4o-mini"
         self._timeout = float(timeout_seconds if timeout_seconds is not None
-                              else getattr(settings, "OPENAI_TIMEOUT_SECONDS", 60.0))
+                              else getattr(settings, "OPENAI_TIMEOUT_SECONDS", None) or getattr(settings, "PROVIDER_TIMEOUT_SECONDS", 60.0))
         self._transport = transport  # injectable for tests (httpx.MockTransport)
 
     @property
@@ -72,7 +73,7 @@ class OpenAIProvider(BaseLLMProvider):
             payload["max_completion_tokens"] = max_tokens
         else:
             payload["max_tokens"] = max_tokens
-            payload["temperature"] = temperature
+            payload["temperature"] = max(0.0, min(2.0, float(temperature)))
         if tools:
             payload["tools"] = tools
             if kwargs.get("tool_choice") is not None:
@@ -104,7 +105,16 @@ class OpenAIProvider(BaseLLMProvider):
             data = resp.json()
             choice = (data.get("choices") or [{}])[0]
             message = choice.get("message") or {}
-            content = message.get("content") or ""
+            refusal = message.get("refusal")
+            raw_content = message.get("content")
+            if isinstance(raw_content, list):
+                content = "".join(
+                    b.get("text", "") for b in raw_content
+                    if isinstance(b, dict) and b.get("type") in ("text", "output_text"))
+            else:
+                content = raw_content or ""
+            if refusal:
+                content = content or str(refusal)
             tool_calls = message.get("tool_calls") or []
             usage = data.get("usage") or {}
             if not content and not tool_calls:
@@ -114,7 +124,7 @@ class OpenAIProvider(BaseLLMProvider):
                 return error_result(self, target_model, latency_ms, "error", "empty_response",
                                     "OpenAI returned an empty completion. No response was generated.",
                                     True, 200)
-            self.record_success(latency_ms=latency_ms, tokens=usage.get("total_tokens", 0))
+            self.record_success(latency_ms=latency_ms, tokens=safe_int(usage.get("total_tokens")))
             result = {
                 "content": content,
                 "provider": self.provider_id,
@@ -122,8 +132,8 @@ class OpenAIProvider(BaseLLMProvider):
                 "latency_ms": latency_ms,
                 "status": "success",
                 "finish_reason": choice.get("finish_reason"),
-                "usage": {"prompt_tokens": usage.get("prompt_tokens", 0),
-                          "completion_tokens": usage.get("completion_tokens", 0)},
+                "usage": {"prompt_tokens": safe_int(usage.get("prompt_tokens")),
+                          "completion_tokens": safe_int(usage.get("completion_tokens"))},
             }
             if tool_calls:
                 result["tool_calls"] = tool_calls
@@ -136,10 +146,11 @@ class OpenAIProvider(BaseLLMProvider):
                                 f"OpenAI request timed out after {self._timeout}s.", True)
         except Exception as ex:  # network / malformed JSON — honest error, no crash
             latency_ms = int((time.perf_counter() - t0) * 1000)
-            self.record_failure(redact(str(ex)), is_transient=True, cooldown_seconds=20.0,
+            logger.warning("OpenAI connection error: %s", redact(str(ex)))
+            self.record_failure("OpenAI connection error", is_transient=True, cooldown_seconds=20.0,
                                 health_state=HEALTH_UNAVAILABLE)
             return error_result(self, target_model, latency_ms, "error", "connection_error",
-                                f"OpenAI connection error: {redact(str(ex))}", True)
+                                "OpenAI connection error. No response was generated.", True)
 
     async def stream_response(self, messages, model=None, temperature=0.7,
                               max_tokens=2048, **kwargs) -> AsyncGenerator[str, None]:
@@ -147,7 +158,11 @@ class OpenAIProvider(BaseLLMProvider):
         if not self.is_configured():
             yield unconfigured_result(self, target_model, "OPENAI_API_KEY")["content"]
             return
+        if self.has_auth_error():
+            yield "OpenAI authentication previously failed; fix OPENAI_API_KEY and restart."
+            return
         t0 = time.perf_counter()
+        pieces = 0
         payload = self._payload(messages, target_model, temperature, max_tokens,
                                 kwargs.get("tools"), True, kwargs)
         try:
@@ -171,12 +186,29 @@ class OpenAIProvider(BaseLLMProvider):
                             chunk = json.loads(raw)
                         except ValueError:
                             continue
+                        if chunk.get("error"):
+                            err = chunk["error"]
+                            detail = err.get("message") if isinstance(err, dict) else str(err)
+                            logger.warning("OpenAI stream error chunk: %s", redact(str(detail)))
+                            self.record_failure("OpenAI stream error", is_transient=True,
+                                                cooldown_seconds=20.0,
+                                                health_state=HEALTH_UNAVAILABLE)
+                            yield "OpenAI streaming error. The response may be incomplete."
+                            return
                         choices = chunk.get("choices") or [{}]
-                        piece = (choices[0].get("delta") or {}).get("content")
+                        delta = choices[0].get("delta") or {}
+                        piece = delta.get("content") or delta.get("refusal")
                         if piece:
+                            pieces += 1
                             yield piece
+            if pieces == 0:
+                self.record_failure("OpenAI stream returned no content", is_transient=True,
+                                    cooldown_seconds=15.0, health_state=HEALTH_UNAVAILABLE)
+                yield "OpenAI returned an empty stream. No response was generated."
+                return
             self.record_success(latency_ms=int((time.perf_counter() - t0) * 1000))
         except Exception as ex:
-            self.record_failure(redact(str(ex)), is_transient=True, cooldown_seconds=20.0,
+            logger.warning("OpenAI streaming error: %s", redact(str(ex)))
+            self.record_failure("OpenAI streaming error", is_transient=True, cooldown_seconds=20.0,
                                 health_state=HEALTH_UNAVAILABLE)
-            yield f"OpenAI streaming error: {redact(str(ex))}"
+            yield "OpenAI streaming error. The response may be incomplete."

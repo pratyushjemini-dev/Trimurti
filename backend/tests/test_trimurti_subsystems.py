@@ -46,7 +46,7 @@ def _sutra_with_echo():
     s = Sutra()
     s.register_plugin(
         {"name": "demo", "version": "1.0.0", "description": "demo",
-         "tools": [{"name": "echo", "description": "echo text",
+         "tools": [{"name": "echo", "description": "echo text", "permission_level": 0,
                     "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}}}]},
         {"echo": lambda text: {"echoed": text}})
     return s
@@ -153,7 +153,7 @@ def test_knowledge_graph_traverse_and_persistence(tmp_path):
     t2 = g.traverse("Pratyush", max_depth=2)
     assert "The Care Companion" in {e["name"] for e in t2["entities"]}
     g2 = KnowledgeGraph(path=tmp_path / "graph.json")  # persisted
-    assert g2.stats() == {"entities": 4, "relations": 3, "path": str(tmp_path / "graph.json")}
+    assert g2.stats() == {"entities": 4, "relations": 3}  # no filesystem path leaked
 
 # ------------------------------------------------------------- status endpoint
 def test_subsystems_status_endpoint_shape():
@@ -174,3 +174,206 @@ def test_subsystems_status_endpoint_shape():
     rpc = TestClient(app).post("/api/subsystems/sutra/jsonrpc",
                                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert rpc.status_code == 200 and "tools" in rpc.json()["result"]
+
+# ------------------------------------------------------- second-pass fixes
+def _sutra_with_tool(name="mystery", level=None, handler=None):
+    s = Sutra()
+    tool = {"name": name, "description": "t",
+            "input_schema": {"type": "object", "properties": {"x": {"type": "string"}},
+                             "required": ["x"]}}
+    if level is not None:
+        tool["permission_level"] = level
+    s.register_plugin({"name": "demo", "version": "1.0.0", "tools": [tool]},
+                      {name: handler or (lambda x: {"ran": x})})
+    return s
+
+def test_sutra_unknown_tool_requires_server_approval_not_confirmed_flag():
+    s = _sutra_with_tool()  # unknown name -> level 2
+    # Caller-asserted confirmed=true must be ignored.
+    r = asyncio.run(s.jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": "demo.mystery", "arguments": {"x": "a"},
+                                          "confirmed": True}}))
+    sc = r["result"]["structuredContent"]
+    assert sc["status"] == "approval_required" and sc["approval_id"]
+    aid = sc["approval_id"]
+    # Retry before approval: refused.
+    r2 = asyncio.run(s.jsonrpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                "params": {"name": "demo.mystery", "arguments": {"x": "a"},
+                                           "approval_id": aid}}))
+    assert "error" in r2
+    s.approve(aid)
+    # Args mismatch against approved hash: refused.
+    r3 = asyncio.run(s.jsonrpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                "params": {"name": "demo.mystery", "arguments": {"x": "DIFFERENT"},
+                                           "approval_id": aid}}))
+    assert "error" in r3
+    ok = asyncio.run(s.call_tool("demo.mystery", {"x": "a"}, approval_id=aid))
+    assert ok == {"ran": "a"}
+    # Single-use: replay refused.
+    with pytest.raises(SutraError):
+        asyncio.run(s.call_tool("demo.mystery", {"x": "a"}, approval_id=aid))
+    with pytest.raises(KeyError):
+        s.approve("no-such-approval")
+
+def test_sutra_level4_refused_and_duplicate_plugin_and_schema():
+    s = _sutra_with_tool(name="delete_file")  # policy: known dangerous
+    with pytest.raises(SutraError):
+        asyncio.run(s.call_tool("demo.delete_file", {"x": "a"}))
+    with pytest.raises(SutraError):  # duplicate registration
+        s.register_plugin({"name": "demo", "version": "1.0.0",
+                           "tools": [{"name": "delete_file"}]},
+                          {"delete_file": lambda x: x})
+    s.register_plugin({"name": "demo", "version": "2.0.0",
+                       "tools": [{"name": "echo2", "permission_level": 0,
+                                  "input_schema": {"type": "object",
+                                                   "properties": {"x": {"type": "string"}},
+                                                   "required": ["x"]}}]},
+                      {"echo2": lambda x: x}, replace=True)
+    with pytest.raises(SutraError, match="invalid arguments"):  # missing required
+        asyncio.run(s.call_tool("demo.echo2", {}))
+    with pytest.raises(SutraError, match="invalid arguments"):  # wrong type, no TypeError leak
+        asyncio.run(s.call_tool("demo.echo2", {"x": 123}))
+
+def test_sutra_sync_handler_runs_off_loop():
+    import threading as _t
+    main_thread = _t.get_ident()
+    seen = {}
+    def handler(x):
+        seen["thread"] = _t.get_ident()
+        return {"x": x}
+    s = _sutra_with_tool(name="work", level=0, handler=handler)
+    assert asyncio.run(s.call_tool("demo.work", {"x": "a"})) == {"x": "a"}
+    assert seen["thread"] != main_thread
+
+def test_kosha_reserved_names_canonical_keys_and_index_validation(tmp_path):
+    v = KoshaVault(root=tmp_path / "vault")
+    for evil in [".kosha_index.json", ".hidden", "a/.hidden", "x.tmp", "a/b.tmp"]:
+        with pytest.raises(KoshaError):
+            v.put(evil, b"x")
+    meta = v.put("a/./b.txt", b"hi")  # canonicalized
+    assert meta["name"] == "a/b.txt"
+    assert v.get("a/b.txt") == b"hi"
+    assert [f["name"] for f in v.list()] == ["a/b.txt"]
+    assert stat.S_IMODE(os.stat(tmp_path / "vault" / "a").st_mode) == 0o700
+    # Malformed index entries are skipped, valid ones survive, no crash.
+    idx_path = tmp_path / "vault" / ".kosha_index.json"
+    import json as _json
+    idx = _json.loads(idx_path.read_text())
+    idx["bad"] = {"name": "other", "size": "x"}
+    idx["../evil"] = {"name": "../evil", "size": 1, "sha256": "0" * 64,
+                      "encrypted": False, "updated_at": 1}
+    idx_path.write_text(_json.dumps(idx))
+    assert [f["name"] for f in v.list()] == ["a/b.txt"]
+    idx_path.write_text("not json{{")
+    assert v.list() == []
+    assert "root" not in v.status()
+
+def test_kosha_invalid_fernet_key_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setenv("KOSHA_FERNET_KEY", "not-a-valid-key")
+    with pytest.raises(KoshaError):
+        KoshaVault(root=tmp_path / "vault")
+
+def test_kosha_quota_and_parent_is_file(tmp_path):
+    v = KoshaVault(root=tmp_path / "vault", max_bytes=100, max_total_bytes=10)
+    v.put("a.bin", b"12345678")
+    with pytest.raises(KoshaError, match="quota"):
+        v.put("b.bin", b"12345")
+    v.put("a.bin", b"1234567890")  # replacing same file within quota
+    v2 = KoshaVault(root=tmp_path / "v2")
+    v2.put("blocker", b"x")
+    with pytest.raises(KoshaError):
+        v2.put("blocker/child.txt", b"x")
+
+def test_chetan_timeout_validation_and_run_due_race():
+    with pytest.raises(ValueError):
+        Chetan(history_limit=0)
+    c = Chetan()
+    with pytest.raises(ValueError):
+        c.register("x", lambda: 1, interval_seconds=float("inf"))
+    import time as _time
+    slow = c.register("slow", lambda: _time.sleep(2), interval_seconds=60,
+                      timeout_seconds=0.2)
+    rec = asyncio.run(c.run_monitor(slow.id))
+    assert rec["status"] == "error" and "TimeoutError" in rec["error"]
+    # Unregister race inside run_due must not crash the batch.
+    c2 = Chetan()
+    first = c2.register("first", lambda: c2.unregister(second.id) or {"ok": 1},
+                        interval_seconds=60)
+    second = c2.register("second", lambda: {"ok": 2}, interval_seconds=60)
+    ran = asyncio.run(c2.run_due(now=_time.time() + 10))
+    assert [r["name"] for r in ran] == ["first"]
+
+def test_chetan_loop_survives_and_stop_awaits():
+    async def scenario():
+        c = Chetan()
+        calls = []
+        c.register("tick", lambda: calls.append(1) or {"n": len(calls)},
+                   interval_seconds=1)
+        assert c.start() is True
+        await asyncio.sleep(0.3)
+        await c.stop()
+        assert c.status()["background_loop_running"] is False
+        return calls
+    assert asyncio.run(scenario())
+
+def test_bhuvana_cache_cap_copy_and_upstream_shapes(monkeypatch):
+    import app.services.bhuvanadrishti as mod
+    def fake_get(url, params=None, timeout=None):
+        if "geocoding" in url:
+            return _FakeResp({"results": None})  # upstream null results
+        return _FakeResp({"latitude": params["latitude"], "longitude": params["longitude"],
+                          "timezone": "UTC", "current": {"temperature_2m": 1}, "hourly": {}})
+    monkeypatch.setattr(mod.httpx, "get", fake_get)
+    b = Bhuvanadrishti(cache_max=3)
+    assert b.geocode("Nowhere")["results"] == []
+    for i in range(6):
+        b.weather(float(i), 0.0)
+    assert len(b._cache) <= 3
+    w = b.weather(5.0, 0.0)
+    w["current"]["temperature_2m"] = 999  # mutating return must not poison cache
+    assert b.weather(5.0, 0.0)["current"]["temperature_2m"] == 1
+    monkeypatch.setattr(mod.httpx, "get", lambda url, params=None, timeout=None: _FakeResp([1, 2]))
+    with pytest.raises(BhuvanaError):
+        Bhuvanadrishti().weather(1.0, 2.0)
+    def boom(url, params=None, timeout=None):
+        raise mod.httpx.ConnectError(
+            "failed https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.2",
+            request=None)
+    monkeypatch.setattr(mod.httpx, "get", boom)
+    with pytest.raises(BhuvanaError) as exc:
+        Bhuvanadrishti().weather(28.61, 77.20)
+    assert "28.61" not in str(exc.value) and "open-meteo" not in str(exc.value)
+
+def test_graph_path_precedence_corruption_caps_and_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv("SMRITI_GRAPH_PATH", str(tmp_path / "env.json"))
+    g = KnowledgeGraph(path=tmp_path / "explicit.json")  # explicit wins over env
+    g.add_entity("A", properties={"nested": {"n": 1}})
+    assert (tmp_path / "explicit.json").exists()
+    assert not (tmp_path / "env.json").exists()
+    got = g.query("A")["entity"]
+    got["properties"]["nested"]["n"] = 999
+    assert g.query("A")["entity"]["properties"]["nested"]["n"] == 1  # deep copy
+    with pytest.raises(ValueError):
+        g.add_entity("x" * 500)
+    with pytest.raises(ValueError):
+        g.add_entity("B", properties={"blob": "y" * 20000})
+    bad = tmp_path / "bad.json"
+    bad.write_text("{corrupt")
+    g2 = KnowledgeGraph(path=bad)
+    assert g2.stats() == {"entities": 0, "relations": 0}
+    assert list(tmp_path.glob("bad.json.corrupt-*"))  # quarantined, not silently dropped
+
+def test_status_endpoint_no_paths_and_honest_states():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.routes.subsystems import router
+    app = FastAPI(); app.include_router(router, prefix="/api")
+    body = TestClient(app).get("/api/subsystems/status").json()
+    text = str(body)
+    assert "/home/" not in text and "knowledge_graph.json" not in text
+    by_name = {s["name"]: s for s in body["subsystems"]}
+    assert by_name["BHUVANADRISHTI"]["status"] == "partial"  # network-dependent
+    assert by_name["CHETAN"]["status"] in ("operational", "partial")
+    # Approval endpoint 404s cleanly for unknown id.
+    r = TestClient(app).post("/api/subsystems/sutra/approvals/nope/approve")
+    assert r.status_code == 404

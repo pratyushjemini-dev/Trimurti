@@ -198,7 +198,17 @@ def get_provider_endpoint(provider_id: str) -> str:
     if pid == "ollama":
         base_url = getattr(settings, "OLLAMA_BASE_URL", "http://127.0.0.1:11434")
         return base_url.replace("localhost", "127.0.0.1")
-    return PROVIDER_ENDPOINTS.get(pid, f"https://api.{pid}.com/v1" if pid not in LOCAL_PROVIDERS else "local://runtime")
+    if pid in ("openai",):
+        return getattr(settings, "OPENAI_BASE_URL", "") or PROVIDER_ENDPOINTS[pid]
+    if pid in ("anthropic", "claude"):
+        return getattr(settings, "ANTHROPIC_BASE_URL", "") or PROVIDER_ENDPOINTS[pid]
+    if pid == "custom_gateway":
+        return getattr(settings, "OPENAI_COMPATIBLE_BASE_URL", "") or "unknown"
+    if pid in PROVIDER_ENDPOINTS:
+        return PROVIDER_ENDPOINTS[pid]
+    if pid in LOCAL_PROVIDERS:
+        return "local://runtime"
+    return "unknown"  # never fabricate an endpoint for an unknown provider
 
 
 def get_provider_display_label(provider_id: str, execution_mode: Optional[str] = None) -> str:

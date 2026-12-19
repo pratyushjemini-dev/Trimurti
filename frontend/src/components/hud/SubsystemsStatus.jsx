@@ -19,16 +19,25 @@ export default function SubsystemsStatus({
 
   useEffect(() => {
     let mounted = true;
+    let inFlight = false;
     const fetchStatus = async () => {
-      await vaaniService.refreshAllStatuses();
-      const localAi = await naradApi.getLocalAIStatus();
-      const subs = await naradApi.getSubsystemsStatus(); // null if endpoint absent; runtimeTruth is the fallback
-      if (mounted) {
-        setTtsStatus(vaaniService.getTTSStatus());
-        setSttStatus(vaaniService.getSTTStatus());
-        setTtsEngines(vaaniService.getTTSEngines());
-        if (localAi) setLocalAIStatus(localAi);
-        if (subs) setReportedSubs(subs.subsystems || subs);
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const [, localAi, subs] = await Promise.all([
+          vaaniService.refreshAllStatuses(),
+          naradApi.getLocalAIStatus(),
+          naradApi.getSubsystemsStatus(), // normalized key map or null; runtimeTruth is the fallback
+        ]);
+        if (mounted) {
+          setTtsStatus(vaaniService.getTTSStatus());
+          setSttStatus(vaaniService.getSTTStatus());
+          setTtsEngines(vaaniService.getTTSEngines());
+          if (localAi) setLocalAIStatus(localAi);
+          if (subs) setReportedSubs(subs);
+        }
+      } finally {
+        inFlight = false;
       }
     };
     fetchStatus();
@@ -56,24 +65,24 @@ export default function SubsystemsStatus({
   };
 
   const subsystems = [
-    { name: 'NARAD Core', role: 'Conversational Coordinator', status: getSubStatus('core'), active: getSubStatus('core') === 'ONLINE', color: 'text-narad-saffron' },
-    { name: 'Task Engine', role: 'Multi-Step Execution', status: getSubStatus('task_engine'), active: getSubStatus('task_engine') === 'ONLINE', color: 'text-narad-cyan' },
-    { name: 'Trinetra', role: 'Screen Vision & Feedback', status: getSubStatus('trinetra'), active: getSubStatus('trinetra') === 'ONLINE', color: 'text-cyan-400' },
-    { name: 'Manthan', role: 'Planning & Observation', status: getSubStatus('manthan'), active: getSubStatus('manthan') === 'ONLINE', color: 'text-amber-400' },
-    { name: 'Kriya', role: 'Action & Computer Tools', status: getSubStatus('kriya'), active: getSubStatus('kriya') === 'ONLINE', color: 'text-amber-400' },
-    { name: 'Smriti', role: 'Persistent Memory', status: getSubStatus('smriti'), active: getSubStatus('smriti') === 'ONLINE', color: 'text-emerald-400' },
-    { name: 'Knowledge', role: 'Document Retrieval', status: getSubStatus('knowledge_base'), active: getSubStatus('knowledge_base') === 'ONLINE', color: 'text-emerald-400' },
-    { name: 'Vāṇī', role: 'Two-Way Voice Stack', status: getSubStatus('vani'), active: getSubStatus('vani') === 'ONLINE', color: 'text-narad-cyan' },
-    { name: 'Model Router', role: 'Dynamic Capability Routing', status: getSubStatus('model_router'), active: getSubStatus('model_router') === 'ONLINE', color: 'text-narad-gold' },
-    { name: 'Computer Agent', role: 'macOS Automation', status: getSubStatus('computer_agent'), active: getSubStatus('computer_agent') === 'ONLINE', color: 'text-blue-400' },
-    { name: 'STT', role: 'Speech to Text (Whisper)', status: getSubStatus('stt'), active: getSubStatus('stt') === 'ONLINE', color: 'text-cyan-300' },
-    { name: 'TTS', role: 'Voice Synthesis Engine', status: getSubStatus('tts'), active: getSubStatus('tts') === 'ONLINE', color: 'text-pink-400' },
-    { name: 'Ollama', role: 'Local Fast Inference', status: getSubStatus('ollama'), active: getSubStatus('ollama') === 'ONLINE', color: 'text-amber-300' },
-    { name: 'Vision', role: 'Multimodal Screen Reasoning', status: getSubStatus('vision'), active: getSubStatus('vision') === 'ONLINE', color: 'text-purple-400' },
-    { name: 'Chetan', role: 'Proactive Tasks & Scheduling', status: getSubStatus('chetan'), active: getSubStatus('chetan') === 'ONLINE', color: 'text-teal-300' },
-    { name: 'Sutra', role: 'API, MCP & Plugins', status: getSubStatus('sutra'), active: getSubStatus('sutra') === 'ONLINE', color: 'text-indigo-300' },
-    { name: 'Kosha', role: 'Secure Personal Storage', status: getSubStatus('kosha'), active: getSubStatus('kosha') === 'ONLINE', color: 'text-lime-300' },
-    { name: 'Bhuvanadrishti', role: 'World & Environment', status: getSubStatus('bhuvanadrishti'), active: getSubStatus('bhuvanadrishti') === 'ONLINE', color: 'text-sky-300' },
+    { name: 'NARAD Core', role: 'Conversational Coordinator', status: getSubStatus('core'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('core')), color: 'text-narad-saffron' },
+    { name: 'Task Engine', role: 'Multi-Step Execution', status: getSubStatus('task_engine'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('task_engine')), color: 'text-narad-cyan' },
+    { name: 'Trinetra', role: 'Screen Vision & Feedback', status: getSubStatus('trinetra'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('trinetra')), color: 'text-cyan-400' },
+    { name: 'Manthan', role: 'Planning & Observation', status: getSubStatus('manthan'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('manthan')), color: 'text-amber-400' },
+    { name: 'Kriya', role: 'Action & Computer Tools', status: getSubStatus('kriya'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('kriya')), color: 'text-amber-400' },
+    { name: 'Smriti', role: 'Persistent Memory', status: getSubStatus('smriti'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('smriti')), color: 'text-emerald-400' },
+    { name: 'Knowledge', role: 'Document Retrieval', status: getSubStatus('knowledge_base'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('knowledge_base')), color: 'text-emerald-400' },
+    { name: 'Vāṇī', role: 'Two-Way Voice Stack', status: getSubStatus('vani'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('vani')), color: 'text-narad-cyan' },
+    { name: 'Model Router', role: 'Dynamic Capability Routing', status: getSubStatus('model_router'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('model_router')), color: 'text-narad-gold' },
+    { name: 'Computer Agent', role: 'macOS Automation', status: getSubStatus('computer_agent'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('computer_agent')), color: 'text-blue-400' },
+    { name: 'STT', role: 'Speech to Text (Whisper)', status: getSubStatus('stt'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('stt')), color: 'text-cyan-300' },
+    { name: 'TTS', role: 'Voice Synthesis Engine', status: getSubStatus('tts'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('tts')), color: 'text-pink-400' },
+    { name: 'Ollama', role: 'Local Fast Inference', status: getSubStatus('ollama'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('ollama')), color: 'text-amber-300' },
+    { name: 'Vision', role: 'Multimodal Screen Reasoning', status: getSubStatus('vision'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('vision')), color: 'text-purple-400' },
+    { name: 'Chetan', role: 'Proactive Tasks & Scheduling', status: getSubStatus('chetan'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('chetan')), color: 'text-teal-300' },
+    { name: 'Sutra', role: 'API, MCP & Plugins', status: getSubStatus('sutra'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('sutra')), color: 'text-indigo-300' },
+    { name: 'Kosha', role: 'Secure Personal Storage', status: getSubStatus('kosha'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('kosha')), color: 'text-lime-300' },
+    { name: 'Bhuvanadrishti', role: 'World & Environment', status: getSubStatus('bhuvanadrishti'), active: ['ONLINE','PARTIAL'].includes(getSubStatus('bhuvanadrishti')), color: 'text-sky-300' },
   ];
 
   const agentState = agentTelemetry.state || 'IDLE';
