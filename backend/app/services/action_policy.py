@@ -428,6 +428,7 @@ class ActionPolicy:
             "retrieve_memory",
             "list_memories",
             "web_search",
+            "search_web",
             "search_knowledge",
             "get_active_application",
             "get_system_state",

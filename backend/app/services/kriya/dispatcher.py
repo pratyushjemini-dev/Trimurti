@@ -57,6 +57,11 @@ from app.services.kriya.workspace_tools import (
     run_development_command,
 )
 
+import concurrent.futures as _cf
+# Dedicated pool so sync tools never starve on the default executor
+# (shared with connectivity probes, TTS, etc. under load).
+_TOOL_EXECUTOR = _cf.ThreadPoolExecutor(max_workers=8, thread_name_prefix="kriya-tool")
+
 logger = logging.getLogger(__name__)
 
 
@@ -930,7 +935,10 @@ class KriyaDispatcher:
             if asyncio.iscoroutinefunction(tool.handler):
                 result = await asyncio.wait_for(tool.handler(**normalized_args), timeout=timeout_sec)
             else:
-                result = await asyncio.wait_for(asyncio.to_thread(tool.handler, **normalized_args), timeout=timeout_sec)
+                loop = asyncio.get_running_loop()
+                result = await asyncio.wait_for(
+                    loop.run_in_executor(_TOOL_EXECUTOR, lambda: tool.handler(**normalized_args)),
+                    timeout=timeout_sec)
             logger.info(f"[Krīya Dispatcher] Tool '{name}' returned: {result}")
             return result
         except asyncio.TimeoutError:

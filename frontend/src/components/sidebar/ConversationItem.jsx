@@ -47,8 +47,9 @@ export default function ConversationItem({
       {/* Action Button on Hover */}
       <button
         onClick={handleDelete}
-        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-md text-narad-textDim hover:text-rose-400 hover:bg-rose-500/10 transition-all flex-shrink-0"
-        title="Purge session"
+        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-md text-narad-textDim hover:text-rose-400 hover:bg-rose-500/10 transition-all flex-shrink-0"
+        title="Delete conversation"
+        aria-label={`Delete conversation ${chat.title || 'New Briefing'}`}
       >
         <Trash2 size={13} />
       </button>

@@ -199,6 +199,7 @@ export default function SmritiMemoryModal({ isOpen, onClose, onMemoryChange }) {
               disabled={isLoading}
               className="p-2 rounded-lg bg-narad-card hover:bg-narad-card/80 border border-narad-border text-narad-textDim hover:text-white transition-all cursor-pointer"
               title="Refresh Memory Vault"
+              aria-label="Refresh Memory Vault"
             >
               <RefreshCw size={15} className={isLoading ? 'animate-spin text-narad-cyan' : ''} />
             </button>
@@ -425,6 +426,7 @@ export default function SmritiMemoryModal({ isOpen, onClose, onMemoryChange }) {
                         onClick={() => handleStartEdit(m)}
                         className="p-1.5 rounded hover:bg-narad-bg text-narad-textDim hover:text-narad-cyan transition-colors"
                         title="Edit Memory"
+                        aria-label="Edit Memory"
                       >
                         <Edit3 size={13} />
                       </button>
@@ -450,6 +452,7 @@ export default function SmritiMemoryModal({ isOpen, onClose, onMemoryChange }) {
                           onClick={() => setDeleteConfirmId(m.id)}
                           className="p-1.5 rounded hover:bg-rose-500/20 text-narad-textDim hover:text-rose-400 transition-colors"
                           title="Forget/Delete Memory"
+                          aria-label="Forget/Delete Memory"
                         >
                           <Trash2 size={13} />
                         </button>

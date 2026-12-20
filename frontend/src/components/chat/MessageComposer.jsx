@@ -274,6 +274,7 @@ export default function MessageComposer({
                 onClick={handleStopAll}
                 className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 hover:text-white border border-rose-500/40 text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all duration-200 cursor-pointer shadow-[0_0_8px_rgba(244,63,94,0.2)]"
                 title="Stop all operations"
+                aria-label="Stop all operations"
               >
                 <Square size={10} className="fill-rose-400 text-rose-400" />
                 <span>STOP</span>
@@ -314,6 +315,7 @@ export default function MessageComposer({
                 onClick={onOpenKnowledgeBase}
                 className="p-1.5 rounded-md text-narad-textDim hover:text-narad-cyan hover:bg-narad-card transition-colors cursor-pointer"
                 title="Knowledge Base Vault & Document Ingestion"
+                aria-label="Open knowledge base"
               >
                 <Paperclip size={14} />
               </button>
@@ -396,6 +398,7 @@ export default function MessageComposer({
                   onClick={onOpenVoiceSettings}
                   className="p-1.5 rounded-md text-narad-textDim hover:text-white hover:bg-narad-card transition-colors"
                   title="Voice Settings"
+                  aria-label="Open voice settings"
                 >
                   <Settings2 size={13} />
                 </button>
@@ -408,6 +411,7 @@ export default function MessageComposer({
                   onClick={onEmergencyStop}
                   className="px-2.5 py-0.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-mono text-[10px] font-bold flex items-center gap-1.5 shadow-[0_0_12px_rgba(239,68,68,0.4)] animate-pulse cursor-pointer"
                   title="EMERGENCY STOP"
+                  aria-label="EMERGENCY STOP"
                 >
                   <Square size={9} className="fill-white" />
                   <span>STOP AGENT</span>

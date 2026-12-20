@@ -21,7 +21,7 @@ export default {
           blue: '#38bdf8',
           text: '#f1f5f9',
           textMuted: '#94a3b8',
-          textDim: '#475569',
+          textDim: '#8b9bb4',
           // Indian Identity Palette
           saffron: '#FF6B00',
           saffronDim: 'rgba(255, 107, 0, 0.6)',

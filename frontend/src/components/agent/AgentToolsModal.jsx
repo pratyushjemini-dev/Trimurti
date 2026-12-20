@@ -158,6 +158,7 @@ export default function AgentToolsModal({ isOpen, onClose, onSelectPrompt }) {
               disabled={isLoading}
               className="p-1.5 rounded-lg border border-narad-border/60 hover:border-narad-cyan/40 text-narad-textDim hover:text-narad-cyan bg-narad-card/40 transition-colors cursor-pointer"
               title="Refresh Registry"
+              aria-label="Refresh Registry"
             >
               <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
             </button>
@@ -165,6 +166,7 @@ export default function AgentToolsModal({ isOpen, onClose, onSelectPrompt }) {
               onClick={onClose}
               className="p-1.5 rounded-lg border border-narad-border/60 hover:border-rose-500/40 text-narad-textDim hover:text-rose-400 bg-narad-card/40 transition-colors cursor-pointer"
               title="Close"
+              aria-label="Close"
             >
               <X size={15} />
             </button>
@@ -289,6 +291,7 @@ export default function AgentToolsModal({ isOpen, onClose, onSelectPrompt }) {
                         onClick={() => handleUseToolInChat(tool)}
                         className="px-2 py-1 rounded bg-narad-saffron/15 hover:bg-narad-saffron/25 text-narad-gold border border-narad-saffron/30 hover:border-narad-saffron/50 flex items-center gap-1 transition-all duration-150 cursor-pointer font-semibold"
                         title="Use tool in chat prompt"
+                        aria-label="Use tool in chat prompt"
                       >
                         <ExternalLink size={10} />
                         <span>DIRECTIVE</span>

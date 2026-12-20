@@ -20,9 +20,9 @@ export default function LeftSidebar({
   onDeleteChat,
   isHealthy = true,
   onOpenKnowledgeBase,
-  knowledgeDocCount = 0,
+  knowledgeDocCount = null,
   onOpenSmritiMemory,
-  memoryCount = 0,
+  memoryCount = null,
   onOpenAgentTools,
   onOpenSystemSettings,
   isOpen = false,
@@ -46,7 +46,7 @@ export default function LeftSidebar({
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-50 md:relative md:z-20 w-72 h-full bg-narad-surface border-r border-narad-border flex flex-col select-none flex-shrink-0 saffron-accent-top transition-transform duration-300 ease-in-out ${
+      className={`fixed inset-y-0 left-0 z-50 md:relative md:z-20 w-72 max-w-[88vw] h-full bg-narad-surface border-r border-narad-border flex flex-col select-none flex-shrink-0 saffron-accent-top transition-transform duration-300 ease-in-out ${
         isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
       }`}
     >
@@ -109,6 +109,7 @@ export default function LeftSidebar({
           <input
             type="text"
             placeholder="Search briefings..."
+            aria-label="Search briefings"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full bg-narad-bg/80 border border-narad-border/40 focus:border-narad-cyan/60 rounded-lg px-2.5 pl-8 py-1.5 text-xs text-narad-text placeholder:text-narad-textDim font-mono focus:outline-none transition-all duration-200 focus:shadow-[0_0_12px_rgba(0,240,255,0.1)]"
@@ -153,7 +154,7 @@ export default function LeftSidebar({
           <Brain size={14} className="text-narad-saffron group-hover:scale-110 transition-transform flex-shrink-0 animate-pulse" />
           <span className="font-medium">Smṛti Memory</span>
           <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-narad-saffron/15 border border-narad-saffron/35 text-narad-gold font-mono">
-            {memoryCount > 0 ? `${memoryCount} FACTS` : 'V3.0'}
+            {memoryCount == null ? 'UNKNOWN' : `${memoryCount} FACTS`}
           </span>
         </button>
 
@@ -165,19 +166,19 @@ export default function LeftSidebar({
           <Database size={14} className="text-narad-cyan group-hover:scale-110 transition-transform flex-shrink-0" />
           <span className="font-medium">Knowledge Base</span>
           <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-narad-cyan/15 border border-narad-cyan/35 text-narad-cyan font-mono">
-            {knowledgeDocCount > 0 ? `${knowledgeDocCount} DOCS` : 'V2.2'}
+            {knowledgeDocCount == null ? 'UNKNOWN' : `${knowledgeDocCount} DOCS`}
           </span>
         </button>
 
         <button
           onClick={onOpenAgentTools}
           className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-mono text-white hover:text-narad-gold bg-narad-card/30 hover:bg-narad-card/60 border border-narad-border/60 hover:border-narad-saffron/40 transition-all duration-200 cursor-pointer group text-left w-full shadow-sm"
-          title="Inspect 36 registered Krīya tools and security permission policies"
+          title="Inspect registered Krīya tools and security permission policies"
         >
           <Wrench size={14} className="text-narad-saffron group-hover:rotate-45 transition-transform flex-shrink-0" />
           <span className="font-medium">Agent Tools</span>
           <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-narad-saffron/15 border border-narad-saffron/35 text-narad-gold font-mono">
-            36 TOOLS
+            TOOLS
           </span>
         </button>
 

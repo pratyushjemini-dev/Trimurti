@@ -333,8 +333,8 @@ class NvidiaProvider(BaseLLMProvider):
 
                     data = response.json()
                     usage = data.get("usage", {})
-                    total_prompt_tokens += usage.get("prompt_tokens", 0)
-                    total_completion_tokens += usage.get("completion_tokens", 0)
+                    total_prompt_tokens += int(usage.get("prompt_tokens") or 0)
+                    total_completion_tokens += int(usage.get("completion_tokens") or 0)
 
                     choices = data.get("choices", [])
                     if not choices:

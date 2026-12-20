@@ -149,7 +149,7 @@ def test_expected_route_registered_in_cloud_mode(cloud_probe, path):
     assert path in cloud_probe["routes"], f"{path} missing from app.routes in CLOUD mode"
 
 
-@pytest.mark.parametrize("path", ["/", "/health", "/ready", "/openapi.json"])
+@pytest.mark.parametrize("path", ["/", "/health", "/ready"])
 def test_public_probe_routes_respond_without_auth(cloud_probe, path):
     assert cloud_probe["status_no_auth"][path] == 200
 
@@ -190,3 +190,8 @@ def test_runtime_truth_accepts_valid_key(cloud_probe):
 def test_node_bridge_routes_registered_in_cloud_mode(cloud_probe, node_route):
     """Verify Phase 3.5 node bridge routes are registered in CLOUD deployment."""
     assert node_route in cloud_probe["routes"], f"Node route {node_route} not registered in CLOUD mode"
+
+
+def test_openapi_schema_not_public_when_auth_configured(cloud_probe):
+    # Second-pass security fix: API schema must not leak unauthenticated in cloud mode.
+    assert cloud_probe["status_no_auth"]["/openapi.json"] in (401, 403)

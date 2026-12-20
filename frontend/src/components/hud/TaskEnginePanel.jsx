@@ -495,6 +495,7 @@ export default function TaskEnginePanel() {
                 disabled={loading || !customObjective.trim()}
                 className="p-1.5 rounded-lg bg-cyan-600/30 border border-cyan-500/50 text-cyan-300 hover:bg-cyan-600/50 disabled:opacity-40 cursor-pointer"
                 title="Start Autonomous Task"
+                aria-label="Start Autonomous Task"
               >
                 <Play size={12} />
               </button>

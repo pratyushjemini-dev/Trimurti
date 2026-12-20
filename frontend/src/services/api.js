@@ -1,3 +1,5 @@
+import { normalizeSubsystems } from './subsystemStatus.js';
+
 const BASE_URL = '/api';
 
 export const api = {
@@ -10,13 +12,25 @@ export const api = {
       console.warn('Backend offline or unreachable:', err);
       return {
         status: 'offline',
-        system: 'NARAD',
-        version: '0.1.0',
+        system: 'UNKNOWN',
+        version: 'UNKNOWN',
         database: 'disconnected',
-        active_provider: 'groq',
-        active_model: 'openai/gpt-oss-120b',
+        active_provider: 'UNKNOWN',
+        active_model: 'UNKNOWN',
         is_configured: false
       };
+    }
+  },
+
+  async getSubsystemsStatus() {
+    try {
+      const res = await fetch(`${BASE_URL}/subsystems/status`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return null; // caller falls back to runtime truth
+      return normalizeSubsystems(await res.json());
+    } catch {
+      return null;
     }
   },
 
@@ -614,13 +628,13 @@ export const api = {
     } catch (err) {
       console.warn('[Smriti API] Status fetch notice:', err);
       return {
-        enabled: true,
-        backend: 'sqlite',
-        persistent: true,
-        total_memories: 0,
-        active_memories: 0,
+        enabled: false,
+        backend: 'UNKNOWN',
+        persistent: false,
+        total_memories: null,
+        active_memories: null,
         categories: {},
-        subsystem_status: 'ONLINE'
+        subsystem_status: 'UNREACHABLE'
       };
     }
   },

@@ -310,11 +310,12 @@ class TestV61Telemetry(unittest.TestCase):
     """Tests for V6.1 router telemetry."""
 
     def test_16_detected_providers_lists_four(self):
-        """TC-16: get_detected_providers returns exactly 4 entries."""
+        """TC-16: get_detected_providers returns the 6 cloud providers."""
         detected = model_router.get_detected_providers()
         ids = {d["id"] for d in detected}
-        self.assertSetEqual(ids, {"groq", "nvidia", "gemini", "openrouter"},
-                            f"Expected 4 providers, got {ids}")
+        self.assertSetEqual(
+            ids, {"groq", "nvidia", "gemini", "openrouter", "openai", "anthropic"},
+            f"Expected 6 providers, got {ids}")
 
     def test_17_router_status_includes_routing_orders(self):
         """TC-17: get_router_status includes routing_orders with correct keys."""

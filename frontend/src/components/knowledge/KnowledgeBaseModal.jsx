@@ -184,6 +184,7 @@ export default function KnowledgeBaseModal({ isOpen, onClose, onDocumentChange }
               onClick={loadDocuments}
               className="p-1.5 rounded-lg border border-narad-border hover:border-narad-cyan/40 text-narad-textDim hover:text-white transition-colors cursor-pointer"
               title="Refresh list"
+              aria-label="Refresh list"
             >
               <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
             </button>
@@ -389,6 +390,7 @@ export default function KnowledgeBaseModal({ isOpen, onClose, onDocumentChange }
                             onClick={() => setDeleteConfirmId(doc.id)}
                             className="p-1.5 rounded-lg border border-narad-border/60 hover:border-rose-500/50 text-narad-textDim hover:text-rose-400 transition-colors cursor-pointer"
                             title="Delete document"
+                            aria-label="Delete document"
                           >
                             <Trash2 size={13} />
                           </button>

@@ -53,6 +53,7 @@ class TrimurtiStatus:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "system_name": self.system_name,
+            "system": self.system_name,
             "version": self.version,
             "role": self.role,
             "os": self.os,

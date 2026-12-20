@@ -933,7 +933,7 @@ class NaradCore:
             elif not route.is_configured:
                 err_content = (
                     "⚠️ **All configured AI providers are currently unavailable.**\n\n"
-                    "No LLM provider keys (Groq, NVIDIA NIM, Google Gemini, OpenRouter) are active in `backend/.env`.\n"
+                    "No LLM provider keys (Groq, NVIDIA NIM, Google Gemini, OpenAI, Anthropic, OpenRouter) are active in `backend/.env`.\n"
                     "Please configure at least one provider API key to activate conversational intelligence."
                 )
                 final_status = "service_unavailable"

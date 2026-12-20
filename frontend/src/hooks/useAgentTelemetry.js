@@ -8,8 +8,8 @@ import { api } from '../services/api';
 export function useAgentTelemetry(activeChatId, onCancelOperation) {
   const [healthData, setHealthData] = useState(null);
   const [runtimeTruth, setRuntimeTruth] = useState(null);
-  const [knowledgeDocCount, setKnowledgeDocCount] = useState(0);
-  const [memoryCount, setMemoryCount] = useState(0);
+  const [knowledgeDocCount, setKnowledgeDocCount] = useState(null);
+  const [memoryCount, setMemoryCount] = useState(null);
   const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [agentTelemetry, setAgentTelemetry] = useState({
     state: 'IDLE',
@@ -38,7 +38,7 @@ export function useAgentTelemetry(activeChatId, onCancelOperation) {
   const loadKnowledgeCount = useCallback(async () => {
     try {
       const data = await api.getKnowledgeDocuments();
-      setKnowledgeDocCount(data.count || data.documents?.length || 0);
+      setKnowledgeDocCount(data.count ?? data.documents?.length ?? null);
     } catch (err) {
       console.warn('Failed to load knowledge count:', err);
     }
@@ -47,7 +47,7 @@ export function useAgentTelemetry(activeChatId, onCancelOperation) {
   const loadMemoryCount = useCallback(async () => {
     try {
       const data = await api.getMemoryStatus();
-      setMemoryCount(data.total_memories || 0);
+      setMemoryCount(data.total_memories ?? null);
     } catch (err) {
       console.warn('Failed to load memory count:', err);
     }

@@ -297,7 +297,26 @@ class ModelCapabilityRegistry:
             cost_class="medium"
         ))
 
-        # 5. Local Hugging Face Models (On-Device, Privacy-First, Offline)
+        # 5. OpenAI Models (direct api.openai.com)
+        self.register(ModelMetadata(
+            provider="openai",
+            model_id=getattr(settings, "OPENAI_MODEL", "gpt-4o-mini") or "gpt-4o-mini",
+            capabilities=[TASK_GENERAL_CHAT, TASK_REASONING, TASK_CODING, TASK_TOOL_USE, TASK_VISION, TASK_LONG_CONTEXT],
+            speed_score=8, reasoning_score=9, coding_score=9,
+            context_size=128000, tool_support=True, vision_support=True,
+            latency_class="low", cost_class="medium"
+        ))
+        # 6. Anthropic Models (direct api.anthropic.com Messages API)
+        self.register(ModelMetadata(
+            provider="anthropic",
+            model_id=getattr(settings, "ANTHROPIC_MODEL", "claude-sonnet-4-5") or "claude-sonnet-4-5",
+            capabilities=[TASK_GENERAL_CHAT, TASK_REASONING, TASK_CODING, TASK_TOOL_USE, TASK_VISION, TASK_LONG_CONTEXT],
+            speed_score=8, reasoning_score=10, coding_score=10,
+            context_size=200000, tool_support=True, vision_support=True,
+            latency_class="medium", cost_class="high"
+        ))
+
+        # 7. Local Hugging Face Models (On-Device, Privacy-First, Offline)
         hf_local_model = getattr(settings, "HUGGINGFACE_LOCAL_MODEL", "HuggingFaceTB/SmolLM2-135M-Instruct")
         self.register(ModelMetadata(
             provider="huggingface",
@@ -313,7 +332,7 @@ class ModelCapabilityRegistry:
             cost_class="free"
         ))
 
-        # 6. Native Ollama Models (Local Fast On-Device Inference)
+        # 8. Native Ollama Models (Local Fast On-Device Inference)
         self.register(ModelMetadata(
             provider="ollama",
             model_id=getattr(settings, "OLLAMA_MODEL", "qwen3.5:0.8b"),
@@ -351,6 +370,10 @@ class ModelCapabilityRegistry:
             return "gemini-2.5-flash"
         elif provider_id == "openrouter":
             return "meta-llama/llama-3.3-70b-instruct"
+        elif provider_id == "openai":
+            return getattr(settings, "OPENAI_MODEL", "gpt-4o-mini") or "gpt-4o-mini"
+        elif provider_id in ("anthropic", "claude"):
+            return getattr(settings, "ANTHROPIC_MODEL", "claude-sonnet-4-5") or "claude-sonnet-4-5"
         elif provider_id == "huggingface":
             return getattr(settings, "HUGGINGFACE_LOCAL_MODEL", "HuggingFaceTB/SmolLM2-135M-Instruct")
         elif provider_id == "ollama":
@@ -481,20 +504,20 @@ class ModelRouter:
         """
         from app.services.connectivity import connectivity_service
         if not connectivity_service.is_online():
-            return ["ollama", "huggingface", "mock-narad"]
+            return ["ollama", "huggingface"]  # offline: local only; if none eligible, honest error (no simulated fallback)
 
         if category in (TASK_LOCAL_FAST, TASK_FAST):
-            return ["ollama", "groq", "nvidia", "openrouter", "gemini", "huggingface"]
+            return ["ollama", "groq", "nvidia", "openrouter", "gemini", "openai", "anthropic", "huggingface"]
         elif category in (TASK_LOCAL,):
-            return ["ollama", "huggingface", "groq", "nvidia", "openrouter", "gemini"]
+            return ["ollama", "huggingface", "groq", "nvidia", "openrouter", "gemini", "openai", "anthropic"]
         elif category in (TASK_VISION,):
-            return ["gemini", "openrouter", "nvidia"]
+            return ["gemini", "anthropic", "openai", "openrouter", "nvidia"]
         elif category in (TASK_REASONING, TASK_CODING):
-            return ["nvidia", "groq", "openrouter", "gemini", "huggingface", "ollama"]
+            return ["nvidia", "anthropic", "openai", "groq", "openrouter", "gemini", "huggingface", "ollama"]
         elif category in (TASK_FAST_CHAT,):
-            return ["groq", "nvidia", "openrouter", "gemini", "ollama"]
+            return ["groq", "nvidia", "openrouter", "gemini", "openai", "anthropic", "ollama"]
         else:  # GENERAL_CHAT, CHAT, TOOL_USE, AUTONOMOUS_TASK, KNOWLEDGE, MEMORY, LONG_CONTEXT, VOICE
-            return ["groq", "nvidia", "openrouter", "gemini", "huggingface", "ollama"]
+            return ["groq", "nvidia", "openrouter", "gemini", "openai", "anthropic", "huggingface", "ollama"]
 
     def _is_provider_eligible(
         self,
@@ -509,6 +532,8 @@ class ModelRouter:
         NOT CONFIGURED providers are excluded.
         Providers in cooldown are excluded unless allow_cooldown=True.
         """
+        if provider is None:
+            return False
         from app.services.connectivity import connectivity_service
         from app.core.provider_truth import validate_execution_mode
 
@@ -569,6 +594,12 @@ class ModelRouter:
         if execution_constraint is None and message:
             execution_constraint = detect_execution_constraint(message)
 
+        _aliases = {"claude": "anthropic", "gpt": "openai"}
+        explicit_pid = None
+        if requested_provider:
+            _req = requested_provider.lower().strip()
+            explicit_pid = _aliases.get(_req, _req)
+
         # =====================================================================
         # STEP 0a: LOCAL_ONLY HARD ENFORCEMENT
         # Priority: HARD EXECUTION CONSTRAINT > provider availability > task type > model preference > normal routing
@@ -577,8 +608,24 @@ class ModelRouter:
             category = task_category or (
                 self.classify_task(message or "", is_voice=is_voice) if message else TASK_GENERAL_CHAT
             )
-            # Only allow verified local providers
+            # Only allow verified local providers; honour an explicit local
+            # provider first, reject an explicit cloud provider honestly.
             local_order = ["ollama", "huggingface"]
+            if explicit_pid and explicit_pid not in local_order:
+                reason = (f"LOCAL_ONLY constraint conflicts with explicitly requested "
+                          f"cloud provider '{explicit_pid}'; refusing to substitute.")
+                return RouteDecision(
+                    provider_id=explicit_pid,
+                    model_name=requested_model or "none",
+                    provider=provider_manager.get_provider(explicit_pid),
+                    is_configured=False, task_category=category,
+                    routing_reason=reason, failover_candidates=[],
+                    execution_mode="cloud",
+                    endpoint=get_provider_endpoint(explicit_pid),
+                    why_this_choice=reason, fallback_used=False,
+                    execution_constraint=EXECUTION_LOCAL_ONLY)
+            if explicit_pid in local_order:
+                local_order = [explicit_pid] + [x for x in local_order if x != explicit_pid]
             resolved_pid = None
             resolved_provider = None
 
@@ -655,7 +702,22 @@ class ModelRouter:
             category = task_category or (
                 self.classify_task(message or "", is_voice=is_voice) if message else TASK_GENERAL_CHAT
             )
-            cloud_order = ["groq", "nvidia", "openrouter", "gemini"]
+            cloud_order = ["groq", "nvidia", "openrouter", "gemini", "openai", "anthropic"]
+            if explicit_pid and explicit_pid not in cloud_order:
+                reason = (f"CLOUD_ONLY constraint conflicts with explicitly requested "
+                          f"non-cloud provider '{explicit_pid}'; refusing to substitute.")
+                return RouteDecision(
+                    provider_id=explicit_pid,
+                    model_name=requested_model or "none",
+                    provider=provider_manager.get_provider(explicit_pid),
+                    is_configured=False, task_category=category,
+                    routing_reason=reason, failover_candidates=[],
+                    execution_mode="local",
+                    endpoint=get_provider_endpoint(explicit_pid),
+                    why_this_choice=reason, fallback_used=False,
+                    execution_constraint=EXECUTION_CLOUD_ONLY)
+            if explicit_pid in cloud_order:
+                cloud_order = [explicit_pid] + [x for x in cloud_order if x != explicit_pid]
             resolved_pid = None
             resolved_provider = None
 
@@ -667,7 +729,8 @@ class ModelRouter:
                     break
 
             if resolved_pid is None:
-                fallback_p = provider_manager.get_provider(self.default_provider_id)
+                fallback_p = (provider_manager.get_provider(self.default_provider_id)
+                              or provider_manager.get_provider())
                 reason = "CLOUD_ONLY: No cloud provider is currently available."
                 return RouteDecision(
                     provider_id=self.default_provider_id,
@@ -732,6 +795,22 @@ class ModelRouter:
 
         # 1. If user explicitly requested a specific provider, honour it (subject to offline truth)
         explicit_provider = requested_provider.lower().strip() if requested_provider else None
+        if explicit_provider and not provider_manager.has_provider(explicit_provider):
+            reason = (f"Requested provider '{explicit_provider}' is not available. "
+                      "No simulated fallback exists; configure a real provider.")
+            logger.warning(f"Model Router: {reason}")
+            return RouteDecision(
+                provider_id=explicit_provider,
+                model_name=requested_model or "none",
+                provider=provider_manager.get_provider(self.default_provider_id),
+                is_configured=False,
+                task_category=category,
+                routing_reason=reason,
+                failover_candidates=[],
+                execution_mode="cloud",
+                why_this_choice=reason,
+                fallback_used=False
+            )
         if explicit_provider:
             provider = provider_manager.get_provider(explicit_provider)
             target_pid = provider.provider_id
@@ -816,7 +895,8 @@ class ModelRouter:
                 break
 
         if resolved_pid is None:
-            # All providers exhausted — in offline mode, fall back to ollama or mock-narad, NEVER cloud!
+            # All providers exhausted: point at the default/local provider with is_configured as-is;
+            # its generate_response returns an honest error. Never fabricate success, never use cloud offline.
             if is_offline:
                 resolved_pid = "ollama"
                 resolved_provider = provider_manager.get_provider(resolved_pid)
@@ -826,7 +906,10 @@ class ModelRouter:
                 )
             else:
                 resolved_pid = self.default_provider_id
-                resolved_provider = provider_manager.get_provider(resolved_pid)
+                resolved_provider = (provider_manager.get_provider(resolved_pid)
+                                     or provider_manager.get_provider())
+                if resolved_provider is not None:
+                    resolved_pid = resolved_provider.provider_id
                 logger.warning(
                     f"Model Router (V6.1): No eligible provider for task '{category}'. "
                     f"Falling back to default '{resolved_pid}'."
@@ -900,6 +983,16 @@ class ModelRouter:
         Builds failover chains containing ONLY vision-capable providers.
         If no configured provider supports vision, returns is_configured=False with 'NO_VISION_PROVIDER_AVAILABLE'.
         """
+        if not getattr(settings, "SUBSYSTEM_VISION_ENABLED", True):
+            return RouteDecision(
+                provider_id="none", model_name="none",
+                provider=provider_manager.get_provider(),
+                is_configured=False, task_category=TASK_VISION,
+                routing_reason="VISION subsystem disabled (SUBSYSTEM_VISION_ENABLED=False).",
+                failover_candidates=[], execution_mode="local",
+                endpoint="unknown",
+                why_this_choice="Vision subsystem is disabled by configuration.",
+                fallback_used=False)
         vision_models = [m for m in self.registry._models if m.enabled and m.vision_support]
         vision_provider_ids = list(dict.fromkeys([m.provider for m in vision_models]))
 
@@ -962,7 +1055,8 @@ class ModelRouter:
                 configured_vision_providers.append((pid, p))
 
         if not configured_vision_providers:
-            default_p = provider_manager.get_provider("ollama" if is_offline else self.default_provider_id)
+            default_p = (provider_manager.get_provider("ollama" if is_offline else self.default_provider_id)
+                         or provider_manager.get_provider())
             reason = "LOCAL/OFFLINE: No local on-device provider supports vision input." if is_offline else "NO_VISION_PROVIDER_AVAILABLE: No configured provider supports vision input."
             return RouteDecision(
                 provider_id="none",
@@ -1012,7 +1106,7 @@ class ModelRouter:
         Includes execution_mode and canonical endpoint from provider truth.
         """
         result = []
-        for pid in ["groq", "nvidia", "gemini", "openrouter"]:
+        for pid in ["groq", "nvidia", "gemini", "openrouter", "openai", "anthropic"]:
             p = provider_manager.get_provider(pid)
             if not p:
                 continue

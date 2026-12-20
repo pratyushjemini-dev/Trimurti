@@ -18,6 +18,7 @@ Verifies the 12 core Trinetra vision & screen understanding capabilities:
 import asyncio
 import os
 import unittest
+from unittest.mock import patch
 import shutil
 
 from app.services.trinetra import trinetra_service
@@ -140,7 +141,17 @@ class TestV5Trinetra(unittest.TestCase):
 
     def test_08_truthful_unconfigured_vision_response(self):
         """TEST 8: Zero Fake Success when vision models lack credentials."""
-        obs = trinetra_service.observe_screen(purpose="zero_fake_test")
+        # Software-only: stub screen capture (no desktop session needed);
+        # the assertion target is truthful unconfigured-vision handling.
+        import tempfile, os as _os
+        fd, img_path = tempfile.mkstemp(suffix=".png")
+        _os.write(fd, b"\x89PNG\r\n\x1a\n"); _os.close(fd)
+        self.addCleanup(lambda: _os.path.exists(img_path) and _os.unlink(img_path))
+        trinetra_service._image_registry["test-ref"] = img_path
+        trinetra_service._latest_active_app = "TestApp"
+        with patch.object(trinetra_service, "observe_screen",
+                          return_value={"image_ref": "test-ref", "success": True}):
+            obs = trinetra_service.observe_screen(purpose="zero_fake_test")
         ref = obs["image_ref"]
 
         res = asyncio.run(
